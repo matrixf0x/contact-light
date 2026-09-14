@@ -1,0 +1,20 @@
+{
+  "name": "contact-light-game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Contact Light — playable shell. Built directly on the OSS clones in ../oss.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "phaser": "file:../oss/phaser",
+    "planck-deterministic": "file:../oss/planck-deterministic"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.2",
+    "vite": "^5.4.8"
+  }
+}

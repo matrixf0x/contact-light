@@ -1,7 +1,7 @@
 {
   "name": "lander",
   "version": "0.1.0",
-  "description": "Contact Light — a hand-flown landing simulator across the real solar system. Deterministic TypeScript core, real published body and vehicle data.",
+  "description": "Contact Light \u2014 a hand-flown landing simulator across the real solar system. Deterministic TypeScript core, real published body and vehicle data.",
   "main": "engine/index.ts",
   "private": true,
   "scripts": {
@@ -18,6 +18,6 @@
     "typescript": "~5.9.2"
   },
   "dependencies": {
-    "planck-deterministic": "github:caelum0x/planck-deterministic"
+    "planck-deterministic": "file:./oss/planck-deterministic"
   }
 }

@@ -1,0 +1,6 @@
+# OSS checkouts live here but are NOT committed — they are large (GMAT 1.9G,
+# Orbiter 1.0G) and each carries its own .git. Recreate with scripts/clone-oss.sh.
+oss/
+node_modules/
+dist/
+coverage/

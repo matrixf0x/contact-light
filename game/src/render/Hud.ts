@@ -1,0 +1,208 @@
+/**
+ * The instrument panel.
+ *
+ * Typography and vector gauges only — no emoji glyphs anywhere, per standing
+ * fleet rule. The three readouts that actually decide a landing are given the
+ * most weight: rate of descent, lateral drift, and propellant.
+ *
+ * The descent-rate tape turns amber then red as you approach the gear's limit,
+ * so the player learns the vehicle's tolerance without reading a manual.
+ */
+import Phaser from "phaser";
+
+import type { FlightState } from "@engine/sim/flight";
+import type { Vehicle } from "@engine/sim/vehicles";
+import type { CelestialBody } from "@engine/bodies/types";
+
+const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+
+const GOOD = "#5fe0a8";
+const WARN = "#ffc94a";
+const BAD = "#ff6b5e";
+const DIM = "#7f8b9e";
+const INK = "#e8eef8";
+
+export class Hud {
+  private readonly scene: Phaser.Scene;
+  private readonly vehicle: Vehicle;
+  private readonly body: CelestialBody;
+
+  private readonly labels: Record<string, Phaser.GameObjects.Text> = {};
+  private readonly gauges: Phaser.GameObjects.Graphics;
+  private readonly siteText: Phaser.GameObjects.Text;
+
+  constructor(scene: Phaser.Scene, vehicle: Vehicle, body: CelestialBody, site: string) {
+    this.scene = scene;
+    this.vehicle = vehicle;
+    this.body = body;
+
+    this.gauges = scene.add.graphics().setScrollFactor(0).setDepth(100);
+
+    const mk = (
+      key: string,
+      x: number,
+      y: number,
+      size: number,
+      color: string
+    ): Phaser.GameObjects.Text => {
+      const t = scene.add
+        .text(x, y, "", { fontFamily: FONT, fontSize: `${size}px`, color })
+        .setScrollFactor(0)
+        .setDepth(101);
+      this.labels[key] = t;
+      return t;
+    };
+
+    mk("altLabel", 24, 22, 11, DIM).setText("ALTITUDE");
+    mk("alt", 24, 36, 26, INK);
+
+    mk("vsLabel", 24, 74, 11, DIM).setText("VERTICAL SPEED");
+    mk("vs", 24, 88, 26, INK);
+
+    mk("hsLabel", 24, 126, 11, DIM).setText("LATERAL DRIFT");
+    mk("hs", 24, 140, 20, INK);
+
+    mk("fuelLabel", 24, 180, 11, DIM).setText("PROPELLANT");
+    mk("fuel", 24, 194, 20, INK);
+
+    mk("thrLabel", 24, 234, 11, DIM).setText("THROTTLE");
+    mk("thr", 24, 248, 20, INK);
+
+    mk("offsetLabel", 24, 288, 11, DIM).setText("RANGE TO PAD");
+    mk("offset", 24, 302, 20, INK);
+
+    this.siteText = scene.add
+      .text(24, 0, "", { fontFamily: FONT, fontSize: "12px", color: DIM })
+      .setScrollFactor(0)
+      .setDepth(101);
+    this.siteText.setText(`${body.name.toUpperCase()}  ·  ${site.toUpperCase()}  ·  ${vehicle.name.toUpperCase()}`);
+
+    mk("gravity", 24, 0, 11, DIM);
+    mk("hint", 24, 0, 12, DIM);
+  }
+
+  update(state: FlightState, missDistance_m: number, width: number, height: number): void {
+    const gear = this.vehicle.gear;
+
+    this.siteText.setY(height - 44);
+    this.labels.gravity!.setY(height - 26);
+    this.labels.gravity!.setText(
+      `g ${state.gravity_ms2.toFixed(2)} m/s²   ·   air ${
+        state.density_kgm3 > 0 ? `${state.density_kgm3.toFixed(3)} kg/m³` : "none"
+      }`
+    );
+
+    this.labels.hint!.setPosition(width - 300, height - 26);
+    this.labels.hint!.setText("W/S throttle   A/D rotate   X cut   Z full");
+
+    this.labels.alt!.setText(`${state.altitude_m.toFixed(1)} m`);
+
+    // Negative is descending, which is how every real rate-of-descent tape
+    // reads. The colour tracks how close that rate is to the gear limit.
+    const descent = -state.velocityY_ms;
+    this.labels.vs!.setText(
+      `${state.velocityY_ms.toFixed(2)} m/s  ${descent > 0.05 ? "DOWN" : descent < -0.05 ? "UP" : ""}`
+    );
+    this.labels.vs!.setColor(rateColor(descent > 0 ? descent : 0, gear.maxVerticalSpeed_ms));
+
+    const drift = Math.abs(state.velocityX_ms);
+    this.labels.hs!.setText(`${drift.toFixed(2)} m/s`);
+    this.labels.hs!.setColor(rateColor(drift, gear.maxHorizontalSpeed_ms));
+
+    const propellantFraction = state.propellant_kg / this.vehicle.propellantMass_kg;
+    this.labels.fuel!.setText(
+      `${state.propellant_kg.toFixed(0)} kg   ${(propellantFraction * 100).toFixed(0)}%`
+    );
+    this.labels.fuel!.setColor(
+      propellantFraction < 0.12 ? BAD : propellantFraction < 0.3 ? WARN : INK
+    );
+
+    this.labels.thr!.setText(
+      state.throttle > 0 ? `${(state.throttle * 100).toFixed(0)}%` : "OFF"
+    );
+    this.labels.thr!.setColor(state.throttle > 0 ? GOOD : DIM);
+
+    this.labels.offset!.setText(`${missDistance_m.toFixed(0)} m`);
+    this.labels.offset!.setColor(missDistance_m < gear.span_m ? GOOD : INK);
+
+    this.drawGauges(state, width, height);
+  }
+
+  /**
+   * Throttle lever and the attitude indicator.
+   *
+   * The attitude arc shows tilt against the gear limit directly, so the player
+   * can see how much lean is left before the legs will not take it.
+   */
+  private drawGauges(state: FlightState, width: number, height: number): void {
+    const g = this.gauges;
+    g.clear();
+
+    // --- Throttle lever, bottom left -------------------------------------
+    const leverX = 34;
+    const leverBottom = height - 80;
+    const leverHeight = 180;
+
+    g.fillStyle(0x121a26, 0.85);
+    g.fillRect(leverX - 10, leverBottom - leverHeight, 20, leverHeight);
+
+    // Mark the engine's usable bands. On the Apollo LM the gap between 60%
+    // and 92.5% is real and forbidden, and showing it is the whole point.
+    for (const band of this.vehicle.throttleBands) {
+      const y0 = leverBottom - band.max * leverHeight;
+      const y1 = leverBottom - band.min * leverHeight;
+      g.fillStyle(0x2a4a3c, 0.9);
+      g.fillRect(leverX - 10, y0, 20, y1 - y0);
+    }
+
+    const knobY = leverBottom - state.throttle * leverHeight;
+    g.fillStyle(0x5fe0a8, 1);
+    g.fillRect(leverX - 14, knobY - 2, 28, 4);
+
+    // Hover reference: the throttle that exactly holds this vehicle up here.
+    const hover = (state.mass_kg * state.gravity_ms2) / this.vehicle.maxThrust_N;
+    if (hover <= 1) {
+      const hoverY = leverBottom - hover * leverHeight;
+      g.lineStyle(1, 0xffc94a, 0.8);
+      g.beginPath();
+      g.moveTo(leverX - 16, hoverY);
+      g.lineTo(leverX + 16, hoverY);
+      g.strokePath();
+    }
+
+    // --- Attitude indicator, bottom right --------------------------------
+    const cx = width - 90;
+    const cy = height - 90;
+    const radius = 46;
+
+    g.lineStyle(1, 0x2c3a4c, 1);
+    g.strokeCircle(cx, cy, radius);
+
+    const limit = this.vehicle.gear.maxTilt_rad;
+    g.lineStyle(2, 0x2a4a3c, 1);
+    g.beginPath();
+    g.arc(cx, cy, radius, -Math.PI / 2 - limit, -Math.PI / 2 + limit);
+    g.strokePath();
+
+    const tilt = state.angle_rad;
+    const withinLimit = Math.abs(tilt) <= limit;
+    g.lineStyle(3, withinLimit ? 0x5fe0a8 : 0xff6b5e, 1);
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.lineTo(cx - Math.sin(tilt) * radius, cy - Math.cos(tilt) * radius);
+    g.strokePath();
+  }
+
+  destroy(): void {
+    this.gauges.destroy();
+    this.siteText.destroy();
+    for (const label of Object.values(this.labels)) label.destroy();
+  }
+}
+
+function rateColor(value: number, limit: number): string {
+  const ratio = Math.abs(value) / limit;
+  if (ratio > 1) return BAD;
+  if (ratio > 0.6) return WARN;
+  return GOOD;
+}

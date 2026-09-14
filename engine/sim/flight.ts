@@ -11,6 +11,7 @@
  * DOM or the clock.
  */
 import type { CelestialBody } from "../bodies/types";
+import { elevationAt, profileWidth, slopeAt, type TerrainProfile } from "../terrain/profile";
 import { densityAt, gravityAt } from "../bodies/environment";
 import { evaluateLanding, type LandingResult, type TouchdownState } from "../mission/landing";
 import { abs, quantiseThrottle, sign } from "../mission/util";
@@ -44,6 +45,11 @@ export interface FlightConfig {
   /** Horizontal position of the landing target, m. */
   readonly targetX_m: number;
   readonly seed: number;
+  /**
+   * The ground. When omitted the surface is flat, which is what the tutorial
+   * and the unit tests want; real missions supply an elevation profile.
+   */
+  readonly terrain?: TerrainProfile;
 }
 
 export type FlightStatus = "flying" | "landed" | "crashed";
@@ -101,13 +107,37 @@ export class Flight {
     // applied as an explicit force each tick rather than as a constant.
     this.world = new planck.World({ x: 0, y: 0 });
 
-    // Flat ground for now. The shipped game replaces this with a chain shape
-    // built from a real DEM elevation profile — same primitive, real data.
+    // The ground. A terrain profile becomes a planck chain shape — one
+    // straight segment per sample — so the collision surface and the drawn
+    // surface are the same geometry and the lander cannot touch down above or
+    // below what the player sees.
     const ground = this.world.createBody();
-    ground.createFixture(new planck.Edge({ x: -100_000, y: 0 }, { x: 100_000, y: 0 }), {
-      friction: 0.9,
-      restitution: 0,
-    });
+    if (config.terrain) {
+      const profile = config.terrain;
+      const vertices = profile.elevations_m.map((elevation, index) => ({
+        x: index * profile.sampleSpacing_m,
+        y: elevation,
+      }));
+      ground.createFixture(new planck.Chain(vertices, false), {
+        friction: 0.9,
+        restitution: 0,
+      });
+      // Walls at each end so a drifting lander cannot fall off the world.
+      const width = profileWidth(profile);
+      ground.createFixture(
+        new planck.Edge({ x: 0, y: 0 }, { x: 0, y: 100_000 }),
+        { friction: 0.2 }
+      );
+      ground.createFixture(
+        new planck.Edge({ x: width, y: 0 }, { x: width, y: 100_000 }),
+        { friction: 0.2 }
+      );
+    } else {
+      ground.createFixture(new planck.Edge({ x: -100_000, y: 0 }, { x: 100_000, y: 0 }), {
+        friction: 0.9,
+        restitution: 0,
+      });
+    }
 
     const v = config.vehicle;
     this.lander = this.world.createDynamicBody({
@@ -115,7 +145,10 @@ export class Flight {
       // body centre, so offset by half the vehicle height.
       position: {
         x: config.startDownrange_m,
-        y: config.startAltitude_m + v.halfHeight_m,
+        y:
+          config.startAltitude_m +
+          v.halfHeight_m +
+          (config.terrain ? elevationAt(config.terrain, config.startDownrange_m) : 0),
       },
       angle: config.startAngle_rad,
       linearVelocity: { x: config.startVelocityX_ms, y: config.startVelocityY_ms },
@@ -142,7 +175,13 @@ export class Flight {
    * clearance under the feet, and that is what reaches zero at touchdown.
    */
   private padAltitude(): number {
-    return this.lander.getPosition().y - this.config.vehicle.halfHeight_m;
+    const position = this.lander.getPosition();
+    return position.y - this.config.vehicle.halfHeight_m - this.groundHeightAt(position.x);
+  }
+
+  /** Terrain elevation directly beneath a horizontal position, m. */
+  private groundHeightAt(x: number): number {
+    return this.config.terrain ? elevationAt(this.config.terrain, x) : 0;
   }
 
   /** Current mass, kg: structure plus whatever propellant is left. */
@@ -173,7 +212,9 @@ export class Flight {
       verticalSpeed_ms: -velocity.y,
       horizontalSpeed_ms: abs(velocity.x),
       tilt_rad: this.lander.getAngle(),
-      slope_rad: 0, // flat ground until DEM terrain lands
+      slope_rad: this.config.terrain
+        ? slopeAt(this.config.terrain, this.lander.getPosition().x)
+        : 0,
     };
     this.touchdown = state;
     this.landing = evaluateLanding(state, this.config.vehicle.gear);
@@ -285,6 +326,16 @@ export class Flight {
   /** Initial all-up mass, kg. */
   initialMass_kg(): number {
     return wetMass(this.config.vehicle);
+  }
+
+  /** Terrain elevation under the lander right now, m. Used by the renderer. */
+  groundBeneath_m(): number {
+    return this.groundHeightAt(this.lander.getPosition().x);
+  }
+
+  /** Ground slope under the lander right now, radians. */
+  slopeBeneath_rad(): number {
+    return this.config.terrain ? slopeAt(this.config.terrain, this.lander.getPosition().x) : 0;
   }
 }
 
