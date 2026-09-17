@@ -10,6 +10,7 @@
  */
 import Phaser from "phaser";
 
+import type { InstrumentFaults } from "@engine/contingency";
 import type { FlightState } from "@engine/sim/flight";
 import type { Vehicle } from "@engine/sim/vehicles";
 import type { CelestialBody } from "@engine/bodies/types";
@@ -81,7 +82,22 @@ export class Hud {
     mk("hint", 24, 0, 12, DIM);
   }
 
-  update(state: FlightState, missDistance_m: number, width: number, height: number): void {
+  /**
+   * Redraw the panel.
+   *
+   * `faults` is null on a healthy descent and is the *only* way a reading here
+   * can differ from the simulation's. A stale altimeter has to show the wrong
+   * altitude — that is the failure — so the lie is passed in explicitly from
+   * the contingency runtime and labelled on screen, rather than the HUD ever
+   * deciding to display something the flight model did not produce.
+   */
+  update(
+    state: FlightState,
+    missDistance_m: number,
+    width: number,
+    height: number,
+    faults: InstrumentFaults | null = null
+  ): void {
     const gear = this.vehicle.gear;
 
     this.siteText.setY(height - 44);
@@ -95,19 +111,32 @@ export class Hud {
     this.labels.hint!.setPosition(width - 300, height - 26);
     this.labels.hint!.setText("W/S throttle   A/D rotate   X cut   Z full");
 
-    this.labels.alt!.setText(`${state.altitude_m.toFixed(1)} m`);
+    const stale = faults?.staleAltitude_m ?? null;
+    this.labels.altLabel!.setText(stale === null ? "ALTITUDE" : "ALTITUDE  STALE");
+    this.labels.altLabel!.setColor(stale === null ? DIM : WARN);
+    this.labels.alt!.setText(`${(stale ?? state.altitude_m).toFixed(1)} m`);
+    this.labels.alt!.setColor(stale === null ? INK : WARN);
 
     // Negative is descending, which is how every real rate-of-descent tape
     // reads. The colour tracks how close that rate is to the gear limit.
     const descent = -state.velocityY_ms;
+    const ratesLost = faults?.ratesLost ?? false;
+    this.labels.vsLabel!.setText(ratesLost ? "VERTICAL SPEED  NO DATA" : "VERTICAL SPEED");
+    this.labels.vsLabel!.setColor(ratesLost ? WARN : DIM);
     this.labels.vs!.setText(
-      `${state.velocityY_ms.toFixed(2)} m/s  ${descent > 0.05 ? "DOWN" : descent < -0.05 ? "UP" : ""}`
+      ratesLost
+        ? "— — —"
+        : `${state.velocityY_ms.toFixed(2)} m/s  ${descent > 0.05 ? "DOWN" : descent < -0.05 ? "UP" : ""}`
     );
-    this.labels.vs!.setColor(rateColor(descent > 0 ? descent : 0, gear.maxVerticalSpeed_ms));
+    this.labels.vs!.setColor(
+      ratesLost ? WARN : rateColor(descent > 0 ? descent : 0, gear.maxVerticalSpeed_ms)
+    );
 
     const drift = Math.abs(state.velocityX_ms);
-    this.labels.hs!.setText(`${drift.toFixed(2)} m/s`);
-    this.labels.hs!.setColor(rateColor(drift, gear.maxHorizontalSpeed_ms));
+    this.labels.hs!.setText(ratesLost ? "— — —" : `${drift.toFixed(2)} m/s`);
+    this.labels.hs!.setColor(
+      ratesLost ? WARN : rateColor(drift, gear.maxHorizontalSpeed_ms)
+    );
 
     const propellantFraction = state.propellant_kg / this.vehicle.propellantMass_kg;
     this.labels.fuel!.setText(

@@ -9,12 +9,16 @@
 import Phaser from "phaser";
 
 import { Flight, DT, TICK_HZ, type FlightInput, type FlightState } from "@engine/sim/flight";
+import { ContingencyRun, type ContingencyCase } from "@engine/contingency";
 import { recordRun } from "@engine/replay/record";
 import { elevationAt } from "@engine/terrain/profile";
 import { flightConfigFor } from "../data/flightConfig";
+import { contingencyCaseFor } from "../data/contingencies";
 import { getSolution } from "../data/solutions";
 import { saveRun } from "../store/flightLog";
+import { recordStanding } from "../store/contingencyLog";
 import { Controls } from "../input/Controls";
+import { Annunciator } from "../render/Annunciator";
 import { Hud } from "../render/Hud";
 import { LanderView } from "../render/LanderView";
 import { Starfield } from "../render/Starfield";
@@ -48,6 +52,20 @@ export class FlightScene extends Phaser.Scene {
   private overlay!: Phaser.GameObjects.Graphics;
   private hud!: Hud;
 
+  /**
+   * The anomaly case this descent is, or null for a healthy vehicle.
+   *
+   * Derived from the mission id rather than passed in as a flag, so every
+   * existing route into this scene — the briefing, the result screen's retry,
+   * the debrief's retry — flies the contingency without knowing about it.
+   */
+  private contingencyCase: ContingencyCase | null = null;
+  private contingency: ContingencyRun | null = null;
+  private annunciator: Annunciator | null = null;
+
+  /** Set once the run has been stored, so it cannot be stored twice. */
+  private finished = false;
+
   /** Leftover real time not yet consumed by a fixed tick. */
   private accumulator = 0;
   private metresToPixels = SCALE_MIN;
@@ -60,6 +78,7 @@ export class FlightScene extends Phaser.Scene {
 
   init(data: { missionId: string }): void {
     this.mission = getMission(data.missionId);
+    this.contingencyCase = contingencyCaseFor(data.missionId);
   }
 
   create(): void {
@@ -72,6 +91,7 @@ export class FlightScene extends Phaser.Scene {
     // by hand is how a run becomes unverifiable: one field out of step and the
     // stored journal replays to a different hash.
     this.journal.length = 0;
+    this.finished = false;
     this.flight = new Flight(flightConfigFor(m));
 
     this.starfield = new Starfield(this, m.body, 7);
@@ -81,17 +101,40 @@ export class FlightScene extends Phaser.Scene {
     this.hud = new Hud(this, m.vehicle, m.body, m.site);
     this.controls = new Controls(this);
 
+    // A contingency gets the fault layer and the caution and warning panel.
+    // The vehicle it flies is the one the mission carries, which for a case
+    // with a part-filled tank is already derated — so the abort computation
+    // reads the propellant the pilot actually has.
+    if (this.contingencyCase) {
+      this.contingency = new ContingencyRun(this.contingencyCase, m.vehicle);
+      this.annunciator = new Annunciator(this);
+    } else {
+      this.contingency = null;
+      this.annunciator = null;
+    }
+
     this.cameras.main.setBackgroundColor(0x05070c);
 
     this.input.keyboard!.on("keydown-R", () => this.scene.restart({ missionId: m.id }));
-    this.input.keyboard!.on("keydown-ESC", () => this.scene.start("Menu"));
+    this.input.keyboard!.on("keydown-ESC", () =>
+      this.scene.start(this.contingencyCase ? "Contingency" : "Menu")
+    );
+    // Both are no-ops on a healthy descent, so they are bound unconditionally
+    // rather than left to leak a listener on the next contingency flight.
+    this.input.keyboard!.on("keydown-J", () => {
+      this.contingency?.declareAbort(this.flight.getState());
+    });
+    this.input.keyboard!.on("keydown-K", () => this.contingency?.acknowledgeAlarm());
   }
 
   update(_time: number, deltaMs: number): void {
     const state = this.stepSimulation(deltaMs);
     this.render(state);
 
-    if (state.status !== "flying") {
+    // A contingency has a second way to end: the abort is achieved and the
+    // vehicle is safe while still airborne. The simulation is happy to keep
+    // flying, so the runtime is what says the run is over.
+    if (state.status !== "flying" || this.contingency?.isComplete()) {
       this.finish();
     }
   }
@@ -105,15 +148,42 @@ export class FlightScene extends Phaser.Scene {
    * submission — works from the record, so they all agree by construction.
    */
   private finish(): void {
+    // `scene.start` does not take effect until the end of the frame, and the
+    // runtime keeps reporting a completed abort, so without this the run would
+    // be stored — and the standing counted — more than once.
+    if (this.finished) return;
+    this.finished = true;
+
     const mission = this.mission;
     const solution = getSolution(mission);
     const record = recordRun(
       { missionId: mission.id, recordedAt_ms: Date.now() },
       flightConfigFor(mission),
       this.journal,
-      solution.parPropellantRemaining_kg
+      solution.parPropellantRemaining_kg,
+      // Cap the recorder at what was actually flown. An abort ends with the
+      // vehicle climbing away, and left to its own limit the recorder would
+      // run out of journal, coast the lander back down and store a crash the
+      // pilot never flew.
+      this.journal.length
     );
     saveRun(record);
+
+    const contingency = this.contingency;
+    if (contingency) {
+      const result = contingency.result(this.flight.getState());
+      recordStanding({
+        caseId: result.caseId,
+        outcome: result.outcome,
+        objectiveMet: result.objectiveMet,
+        time_s: result.time_s,
+        propellantRemaining_kg: result.propellantRemaining_kg,
+        faultsSeen: result.faults.length,
+        recordedAt_ms: record.recordedAt_ms,
+      });
+      this.scene.start("ContingencyReport", { record, result });
+      return;
+    }
 
     this.scene.start("Result", { missionId: mission.id, record });
   }
@@ -134,12 +204,20 @@ export class FlightScene extends Phaser.Scene {
     let ticks = 0;
     const maxTicksPerFrame = TICK_HZ / 4;
     while (this.accumulator >= DT && ticks < maxTicksPerFrame) {
-      const input = this.controls.read(DT);
+      const pilot = this.controls.read(DT);
+      // On a contingency the vehicle executes the faulted command, and that is
+      // what gets journalled — the journal is what the simulation received, not
+      // what the pilot wished for, so a faulted run replays and verifies by
+      // exactly the same path as a healthy one.
+      const input = this.contingency
+        ? this.contingency.command(pilot, flight.getState())
+        : pilot;
       this.journal.push(input);
       flight.step(input);
       this.accumulator -= DT;
       ticks += 1;
       if (flight.getState().status !== "flying") break;
+      if (this.contingency?.isComplete()) break;
     }
 
     return flight.getState();
@@ -196,7 +274,27 @@ export class FlightScene extends Phaser.Scene {
       state.time_s
     );
 
-    this.hud.update(state, this.flight.distanceFromTarget_m(), width, height);
+    // The instruments lie only when a fault says they do, and the lie comes
+    // from the runtime rather than from the renderer — so the altimeter the
+    // pilot reads and the altitude the simulation flies can be different
+    // numbers without the HUD inventing either of them.
+    this.hud.update(
+      state,
+      this.flight.distanceFromTarget_m(),
+      width,
+      height,
+      this.contingency?.instruments() ?? null
+    );
+
+    if (this.contingency && this.annunciator) {
+      this.annunciator.update(
+        this.contingency.annunciator(),
+        this.contingency.abortStatus(),
+        this.contingency.abortDeclared(),
+        state.time_s,
+        width
+      );
+    }
   }
 
   /**
@@ -251,6 +349,10 @@ export class FlightScene extends Phaser.Scene {
   }
 
   shutdown(): void {
+    this.input.keyboard?.off("keydown-J");
+    this.input.keyboard?.off("keydown-K");
+    this.annunciator?.destroy();
+    this.annunciator = null;
     this.controls?.destroy();
     this.starfield?.destroy();
     this.terrainView?.destroy();

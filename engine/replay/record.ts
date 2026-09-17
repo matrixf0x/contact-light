@@ -127,14 +127,25 @@ export interface RecordIdentity {
   readonly recordedAt_ms: number;
 }
 
-/** Turn a flown input sequence into a storable, verifiable record. */
+/**
+ * Turn a flown input sequence into a storable, verifiable record.
+ *
+ * `maxTicks` defaults to the recorder's own limit, which is right for a flight
+ * that ended by reaching the ground: the replay stops when the simulation does
+ * and the journal is the whole descent. It has to be passed explicitly for a
+ * flight that ended while the vehicle was still airborne — a contingency abort
+ * stops the moment the vehicle is safe — because without it the recorder would
+ * fly the journal, run out of inputs, coast the vehicle back down and store a
+ * crash the pilot never flew.
+ */
 export function recordRun(
   identity: RecordIdentity,
   config: FlightConfig,
   inputs: readonly FlightInput[],
-  parPropellantRemaining_kg: number
+  parPropellantRemaining_kg: number,
+  maxTicks = MAX_FLIGHT_TICKS
 ): FlightRecord {
-  const replay = replayFlight(config, inputs);
+  const replay = replayFlight(config, inputs, maxTicks);
 
   // Only the ticks that were actually simulated go in the journal. Inputs past
   // touchdown are noise the shell kept feeding while the scene wound down, and
@@ -197,7 +208,12 @@ export function verifyRecord(
     };
   }
 
-  const replay = replayFlight({ ...config, seed: record.seed }, inputs);
+  // Replay exactly the journal and not one tick more. A record whose flight
+  // was still airborne at the end — an abort — would otherwise be coasted on
+  // past its last command, and the extra ticks would fail the count check
+  // below on a journal that is perfectly good. A journal shorter than the
+  // claimed tick count still fails it, which is the case that matters.
+  const replay = replayFlight({ ...config, seed: record.seed }, inputs, inputs.length);
   const actualHash = formatHash(replay.hash);
 
   if (replay.ticks !== record.ticks) {

@@ -14,9 +14,11 @@ import {
   generateProfile,
   type TerrainProfile,
 } from "@engine/terrain/profile";
-// Runtime dependency in one direction only: expeditions import the `Mission`
-// type from here, which erases, so there is no import cycle at load time.
+// Runtime dependency in one direction only: expeditions and contingencies
+// import the `Mission` type from here, which erases, so there is no import
+// cycle at load time.
 import { expeditionMission, isKnownExpeditionId } from "./expeditions";
+import { contingencyMission, isKnownContingencyId } from "./contingencies";
 
 export interface Mission {
   readonly id: string;
@@ -199,16 +201,18 @@ function hashString(value: string): number {
 export const MISSIONS: readonly Mission[] = SPECS.map(build);
 
 /**
- * A mission by id — authored or derived.
+ * A mission by id — authored, derived, or a contingency.
  *
- * The six above are authored. Everything else a scene can be handed is an
- * expedition: a descent derived from the body catalogue and identified
- * entirely by its id, so it resolves without anything having been stored.
- * Both kinds are `Mission`, which is why the briefing, the flight, the result
- * and the debrief needed no changes to fly the other twenty-one worlds.
+ * The six above are authored. An expedition (`xp:…`) is a descent derived from
+ * the body catalogue and identified entirely by its id, so it resolves without
+ * anything having been stored. A contingency (`cg:…`) is an authored anomaly
+ * case from `engine/contingency/`, planned the same way. All three are
+ * `Mission`, which is why the briefing, the flight, the result and the debrief
+ * needed no changes to fly any of them.
  */
 export function getMission(id: string): Mission {
-  const mission = MISSIONS.find((m) => m.id === id) ?? expeditionMission(id);
+  const mission =
+    MISSIONS.find((m) => m.id === id) ?? expeditionMission(id) ?? contingencyMission(id);
   if (!mission) throw new Error(`Unknown mission "${id}"`);
   return mission;
 }
@@ -222,5 +226,9 @@ export function getMission(id: string): Mission {
  * week. The flight log asks this before it trusts one.
  */
 export function hasMission(id: string): boolean {
-  return MISSIONS.some((m) => m.id === id) || isKnownExpeditionId(id);
+  return (
+    MISSIONS.some((m) => m.id === id) ||
+    isKnownExpeditionId(id) ||
+    isKnownContingencyId(id)
+  );
 }

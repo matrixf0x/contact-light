@@ -8,12 +8,15 @@
 import Phaser from "phaser";
 
 import { escapeVelocity } from "@engine/bodies/environment";
+import { CASES } from "@engine/contingency";
 import { surveyCatalogue } from "@engine/expedition";
 import { starGlyphs, rateRun } from "@engine/mission/rating";
 import { MISSIONS, type Mission } from "../data/missions";
 import { isSolved, parFor } from "../data/solutions";
 import { bestRunFor, listRuns } from "../store/flightLog";
-import { DIM, FONT, GOOD as ACCENT, INK } from "../ui/theme";
+import { metCount } from "../store/contingencyLog";
+import { boardLine } from "../ui/contingencyFormat";
+import { DIM, FONT, GOOD as ACCENT, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
 export class MenuScene extends Phaser.Scene {
@@ -123,6 +126,26 @@ export class MenuScene extends Phaser.Scene {
       lineSpacing: 4,
     });
 
+    // The third entrance: the same pipeline with something broken on the
+    // vehicle. Separate from both lists because a contingency is not a place
+    // you fly to, it is a thing that happens to you on the way down.
+    const boardY = atlasY + 60;
+    const boardTitle = this.add.text(48, boardY, "CONTINGENCIES", {
+      fontFamily: FONT,
+      fontSize: "18px",
+      color: WARN,
+    });
+    boardTitle.setInteractive({ useHandCursor: true });
+    boardTitle.on("pointerdown", () => this.scene.start("Contingency"));
+
+    this.add.text(48, boardY + 24, this.contingencyLine(), {
+      fontFamily: FONT,
+      fontSize: "12px",
+      color: DIM,
+      wordWrap: { width: Math.min(760, width - 96) },
+      lineSpacing: 4,
+    });
+
     this.briefText = this.add.text(48, height - 140, "", {
       fontFamily: FONT,
       fontSize: "13px",
@@ -134,7 +157,7 @@ export class MenuScene extends Phaser.Scene {
     this.add.text(
       48,
       height - 48,
-      `ARROWS select   ENTER briefing   A the atlas   L flight log (${listRuns().length})   ·   in flight: W/S throttle, A/D rotate, R restart`,
+      `ARROWS select   ENTER briefing   A the atlas   C contingencies   L flight log (${listRuns().length})   ·   in flight: W/S throttle, A/D rotate, R restart`,
       { fontFamily: FONT, fontSize: "12px", color: DIM }
     );
 
@@ -144,6 +167,7 @@ export class MenuScene extends Phaser.Scene {
     keyboard.on("keydown-ENTER", () => this.launch());
     keyboard.on("keydown-SPACE", () => this.launch());
     keyboard.on("keydown-A", () => this.scene.start("Atlas"));
+    keyboard.on("keydown-C", () => this.scene.start("Contingency"));
     keyboard.on("keydown-L", () => this.scene.start("Log"));
 
     this.select(0);
@@ -159,6 +183,19 @@ export class MenuScene extends Phaser.Scene {
     const surveys = surveyCatalogue();
     const reachable = surveys.filter((survey) => !survey.unreachable).length;
     return `Every world in the catalogue: ${reachable} of ${surveys.length} are flyable with the real spacecraft on the roster, and the rest say why not.   A`;
+  }
+
+  /**
+   * What the casebook is offering, counted from the casebook.
+   *
+   * Same rule as the atlas line above it: the number comes from the content,
+   * so adding a ninth case does not leave the menu claiming eight.
+   */
+  private contingencyLine(): string {
+    return `Real spaceflight anomalies, flown as they happened: ${boardLine(
+      metCount(),
+      CASES.length
+    )}.   C`;
   }
 
   private statLine(mission: Mission): string {

@@ -19,6 +19,8 @@ import { FlightScene } from "./scenes/FlightScene";
 import { ResultScene } from "./scenes/ResultScene";
 import { DebriefScene } from "./scenes/DebriefScene";
 import { LogScene } from "./scenes/LogScene";
+import { ContingencyScene } from "./scenes/ContingencyScene";
+import { ContingencyReportScene } from "./scenes/ContingencyReportScene";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -36,7 +38,10 @@ const config: Phaser.Types.Core.GameConfig = {
   // from the menu and the debrief reachable from either end of it. The Atlas
   // and Outfit screens are the second entrance to the same pipeline: they
   // derive a mission from the body catalogue instead of reading an authored
-  // one, and hand it to Brief exactly as the menu does.
+  // one, and hand it to Brief exactly as the menu does. The Contingency board
+  // is the third: it goes straight to Flight, because an anomaly case carries
+  // its own briefing, and comes back through its own report rather than the
+  // result screen — an abort has no touchdown for a result screen to read.
   scene: [
     MenuScene,
     AtlasScene,
@@ -46,6 +51,8 @@ const config: Phaser.Types.Core.GameConfig = {
     ResultScene,
     DebriefScene,
     LogScene,
+    ContingencyScene,
+    ContingencyReportScene,
   ],
   render: {
     antialias: true,

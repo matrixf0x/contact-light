@@ -33,7 +33,7 @@ export interface DebriefData {
   /** The run to examine. Comes from the result screen or the flight log. */
   readonly record: FlightRecord;
   /** Where ESC should go back to. */
-  readonly returnTo: "Result" | "Log";
+  readonly returnTo: "Result" | "Log" | "Contingency";
 }
 
 /** Ticks the scrubber moves per keypress, and per second when playing. */
@@ -91,7 +91,13 @@ export class DebriefScene extends Phaser.Scene {
     this.verified = verification.ok;
     this.verifyReason = verification.reason;
 
-    this.run = sampleTelemetry(config, decodeJournal(this.record.journal));
+    // Sampled only as far as the record goes. A contingency that ended in an
+    // abort was still airborne at its last command, and without the cap the
+    // sampler would coast the vehicle on past the flight and chart a crash
+    // that is not in the record.
+    this.run = sampleTelemetry(config, decodeJournal(this.record.journal), {
+      maxTicks: this.record.ticks,
+    });
 
     const solution = getSolution(this.mission);
     this.ghost = solution.feasible ? getGhostSeries(this.mission) : null;
@@ -155,6 +161,10 @@ export class DebriefScene extends Phaser.Scene {
   private back(): void {
     if (this.returnTo === "Log") {
       this.scene.start("Log");
+      return;
+    }
+    if (this.returnTo === "Contingency") {
+      this.scene.start("Contingency");
       return;
     }
     this.scene.start("Menu");
