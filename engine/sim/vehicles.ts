@@ -264,6 +264,18 @@ export function getVehicle(id: string): Vehicle {
   return v;
 }
 
+/**
+ * True when the roster has this vehicle.
+ *
+ * `getVehicle` throws, which is right for code that was handed an id by
+ * another module. It is wrong for an id parsed out of a stored expedition
+ * reference, whose text came from `localStorage` and could name a vehicle a
+ * later build dropped. Callers that validate use this first.
+ */
+export function hasVehicle(id: string): boolean {
+  return BY_ID.has(id);
+}
+
 /** Wet mass at ignition, kg. */
 export function wetMass(vehicle: Vehicle): number {
   return vehicle.dryMass_kg + vehicle.propellantMass_kg;

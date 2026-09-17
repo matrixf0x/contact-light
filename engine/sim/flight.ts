@@ -31,6 +31,19 @@ export interface FlightInput {
 
 export const IDLE_INPUT: FlightInput = { throttle: 0, rotate: 0 };
 
+/**
+ * The seed every mission is flown with.
+ *
+ * Fixed rather than random: two pilots flying the same mission must be flying
+ * the same mission, or the leaderboard is meaningless. It lives here, beside
+ * `FlightConfig.seed`, because four things now have to agree on it — the live
+ * flight, the solver that sets par, the verifier that re-flies a stored
+ * journal, and the expedition certifier that decides whether a derived descent
+ * is landable at all. A second copy of this number anywhere would eventually
+ * be a different number, and every stored run would read as tampered.
+ */
+export const DEFAULT_FLIGHT_SEED = 20260915;
+
 export interface FlightConfig {
   readonly body: CelestialBody;
   readonly vehicle: Vehicle;

@@ -8,6 +8,7 @@
 import Phaser from "phaser";
 
 import { escapeVelocity } from "@engine/bodies/environment";
+import { surveyCatalogue } from "@engine/expedition";
 import { starGlyphs, rateRun } from "@engine/mission/rating";
 import { MISSIONS, type Mission } from "../data/missions";
 import { isSolved, parFor } from "../data/solutions";
@@ -102,6 +103,26 @@ export class MenuScene extends Phaser.Scene {
       this.rows.push(container);
     });
 
+    // The way out of the six authored missions and into the rest of the
+    // catalogue. Placed under the list rather than in it, because an
+    // expedition is not a mission with a next one after it.
+    const atlasY = startY + MISSIONS.length * rowHeight + 14;
+    const atlasTitle = this.add.text(48, atlasY, "THE ATLAS", {
+      fontFamily: FONT,
+      fontSize: "18px",
+      color: ACCENT,
+    });
+    atlasTitle.setInteractive({ useHandCursor: true });
+    atlasTitle.on("pointerdown", () => this.scene.start("Atlas"));
+
+    this.add.text(48, atlasY + 24, this.atlasLine(), {
+      fontFamily: FONT,
+      fontSize: "12px",
+      color: DIM,
+      wordWrap: { width: Math.min(760, width - 96) },
+      lineSpacing: 4,
+    });
+
     this.briefText = this.add.text(48, height - 140, "", {
       fontFamily: FONT,
       fontSize: "13px",
@@ -113,7 +134,7 @@ export class MenuScene extends Phaser.Scene {
     this.add.text(
       48,
       height - 48,
-      `ARROWS select   ENTER briefing   L flight log (${listRuns().length})   ·   in flight: W/S throttle, A/D rotate, R restart`,
+      `ARROWS select   ENTER briefing   A the atlas   L flight log (${listRuns().length})   ·   in flight: W/S throttle, A/D rotate, R restart`,
       { fontFamily: FONT, fontSize: "12px", color: DIM }
     );
 
@@ -122,9 +143,22 @@ export class MenuScene extends Phaser.Scene {
     keyboard.on("keydown-UP", () => this.select(this.selected - 1));
     keyboard.on("keydown-ENTER", () => this.launch());
     keyboard.on("keydown-SPACE", () => this.launch());
+    keyboard.on("keydown-A", () => this.scene.start("Atlas"));
     keyboard.on("keydown-L", () => this.scene.start("Log"));
 
     this.select(0);
+  }
+
+  /**
+   * What the atlas is offering, counted from the catalogue rather than typed.
+   *
+   * The whole point of the screen is that the number is large and real; a
+   * hard-coded "21 more worlds" would drift the moment a body is added.
+   */
+  private atlasLine(): string {
+    const surveys = surveyCatalogue();
+    const reachable = surveys.filter((survey) => !survey.unreachable).length;
+    return `Every world in the catalogue: ${reachable} of ${surveys.length} are flyable with the real spacecraft on the roster, and the rest say why not.   A`;
   }
 
   private statLine(mission: Mission): string {

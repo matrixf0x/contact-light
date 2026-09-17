@@ -12,6 +12,11 @@
  */
 import { solveDescent } from "@engine/autopilot/solver";
 import type { MissionSolution } from "@engine/autopilot/types";
+import {
+  certifyExpedition,
+  decodeExpeditionId,
+  isCertificationCached,
+} from "@engine/expedition";
 import type { MissionPar } from "@engine/mission/rating";
 import { sampleTelemetry } from "@engine/replay/telemetry";
 import type { TelemetrySeries } from "@engine/replay/types";
@@ -26,7 +31,13 @@ export function getSolution(mission: Mission): MissionSolution {
   const cached = solutions.get(mission.id);
   if (cached) return cached;
 
-  const solution = solveDescent(flightConfigFor(mission));
+  // An expedition's solution *is* its certificate. The engine already flew the
+  // descent to decide whether to offer it at all, and `configForPlan` and
+  // `flightConfigFor` are the same config by construction — so solving again
+  // here would run an identical simulation and keep a second copy of the
+  // identical answer.
+  const ref = decodeExpeditionId(mission.id);
+  const solution = ref ? certifyExpedition(ref) : solveDescent(flightConfigFor(mission));
   solutions.set(mission.id, solution);
   return solution;
 }
@@ -61,7 +72,16 @@ export function parFor(mission: Mission): MissionPar {
   };
 }
 
-/** True once this mission has been solved and a briefing can draw instantly. */
+/**
+ * True once this mission has been solved and a briefing can draw instantly.
+ *
+ * An expedition counts as solved the moment its certificate exists, even
+ * though this module has not been asked for it yet — the outfit screen
+ * certifies before it hands over, so the briefing that follows should not
+ * print "computing optimal descent" over an answer it already has.
+ */
 export function isSolved(mission: Mission): boolean {
-  return solutions.has(mission.id);
+  if (solutions.has(mission.id)) return true;
+  const ref = decodeExpeditionId(mission.id);
+  return ref !== null && isCertificationCached(ref);
 }

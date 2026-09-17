@@ -1,0 +1,422 @@
+/**
+ * Choosing a spacecraft for a world.
+ *
+ * Every vehicle in the roster is listed against the selected body, including —
+ * especially — the ones that cannot fly it. An Apollo LM weighs 56 kN on Mars
+ * and its descent engine makes 45, so it is not a hard landing, it is not a
+ * landing. Telling a player that, with the two numbers beside it, is the
+ * closest this game comes to teaching rocketry, and it costs nothing because
+ * the arithmetic was already being done to rank the atlas.
+ *
+ * The site is re-rollable. Terrain is derived from the expedition's seed, so a
+ * new seed is a new stretch of ground on the same world with the same
+ * spacecraft — and the profile preview is there so that means something.
+ */
+import Phaser from "phaser";
+
+import { getBody } from "@engine/bodies/catalog";
+import {
+  certifyExpedition,
+  isCertificationCached,
+  surveyBody,
+  type ExpeditionRef,
+  type VehicleSuitability,
+} from "@engine/expedition";
+import { getVehicle } from "@engine/sim/vehicles";
+import { expeditionIdFor, planFor } from "../data/expeditions";
+import { bestRunFor } from "../store/flightLog";
+import { SiteProfile } from "../render/SiteProfile";
+import {
+  challengeBar,
+  deltaVLine,
+  metres,
+  percent,
+  speed,
+  verdictColor,
+  verdictLabel,
+} from "../ui/atlasFormat";
+import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, WARN } from "../ui/theme";
+import { teardownOnShutdown } from "./lifecycle";
+
+const ROW_TOP = 176;
+const ROW_HEIGHT = 46;
+
+export class OutfitScene extends Phaser.Scene {
+  private bodyId = "luna";
+  private seed = mix(hashString("luna"));
+  private suitability: readonly VehicleSuitability[] = [];
+  private selected = 0;
+
+  private readonly owned: Phaser.GameObjects.GameObject[] = [];
+  private rows: Phaser.GameObjects.Text[] = [];
+  private markers: Phaser.GameObjects.Text[] = [];
+
+  private assessment!: Phaser.GameObjects.Text;
+  private assessmentHead!: Phaser.GameObjects.Text;
+  private planText!: Phaser.GameObjects.Text;
+  private status!: Phaser.GameObjects.Text;
+  private siteLabel!: Phaser.GameObjects.Text;
+  private site: SiteProfile | null = null;
+
+  constructor() {
+    super({ key: "Outfit" });
+  }
+
+  /**
+   * `bodyId` is optional because of the way back from the briefing.
+   *
+   * `BriefScene` returns with `scene.start("Outfit")` and no payload, and
+   * Phaser reuses this instance, so keeping the field is what makes the return
+   * land on the world the player was looking at instead of throwing on
+   * `getBody(undefined)`. Keeping the seed as well means a site they re-rolled
+   * is still there when they come back.
+   */
+  init(data: { bodyId?: string }): void {
+    if (data.bodyId && data.bodyId !== this.bodyId) {
+      this.bodyId = data.bodyId;
+      // The opening site is a function of the body, so arriving at a world for
+      // the first time shows the same ground for every player.
+      this.seed = mix(hashString(data.bodyId));
+    }
+  }
+
+  create(): void {
+    this.owned.length = 0;
+    this.rows = [];
+    this.markers = [];
+    this.selected = 0;
+    this.site = null;
+    teardownOnShutdown(this, () => this.shutdown());
+
+    const body = getBody(this.bodyId);
+    this.suitability = surveyBody(body).suitability;
+
+    this.text(48, 44, body.name.toUpperCase(), 30, INK).setLetterSpacing(5);
+    this.text(
+      48,
+      86,
+      `${body.system} SYSTEM  ·  g ${body.surfaceGravity_ms2} m/s²  ·  ${
+        body.atmosphere ? `${body.atmosphere.surfaceDensity_kgm3} kg/m³` : "no atmosphere"
+      }  ·  ${body.surfaceTemperature_K} K`,
+      12,
+      DIM
+    );
+    this.text(48, 108, body.flightNote, 12, DIM, {
+      wordWrap: { width: Math.min(880, this.scale.width - 96) },
+      lineSpacing: 4,
+    });
+
+    this.text(48, ROW_TOP - 26, "THE ROSTER", 11, DIM);
+    this.assessmentHead = this.text(this.panelX(), ROW_TOP - 26, "", 11, DIM);
+    this.assessment = this.text(this.panelX(), ROW_TOP, "", 12, DIM, {
+      wordWrap: { width: Math.max(240, this.scale.width - this.panelX() - 48) },
+      lineSpacing: 5,
+    });
+    this.planText = this.text(this.panelX(), ROW_TOP + 200, "", 11, DIM, {
+      wordWrap: { width: Math.max(240, this.scale.width - this.panelX() - 48) },
+      lineSpacing: 4,
+    });
+
+    this.siteLabel = this.text(48, this.siteRect().y - 22, "", 11, DIM);
+    this.site = new SiteProfile(this);
+
+    this.status = this.text(48, this.scale.height - 76, "", 12, WARN, {
+      wordWrap: { width: Math.min(900, this.scale.width - 96) },
+    });
+    this.text(
+      48,
+      this.scale.height - 46,
+      "↑ ↓  spacecraft    ENTER  certify and brief    R  re-roll the site    ESC  atlas",
+      12,
+      DIM
+    );
+
+    this.buildRows();
+
+    const keyboard = this.input.keyboard!;
+    keyboard.on("keydown-DOWN", () => this.select(this.selected + 1));
+    keyboard.on("keydown-UP", () => this.select(this.selected - 1));
+    keyboard.on("keydown-ENTER", () => this.certifyAndFly());
+    keyboard.on("keydown-SPACE", () => this.certifyAndFly());
+    keyboard.on("keydown-R", () => this.reroll());
+    keyboard.on("keydown-ESC", () => this.scene.start("Atlas"));
+
+    // Start on the pairing the atlas recommended, not on roster order — the
+    // first row is Surveyor, which cannot lift on half the catalogue.
+    this.select(this.bestIndex());
+  }
+
+  /** Index of the lowest-challenge pairing that is not impossible. */
+  private bestIndex(): number {
+    let best = 0;
+    let lowest = Infinity;
+    for (let i = 0; i < this.suitability.length; i++) {
+      const entry = this.suitability[i] as VehicleSuitability;
+      if (entry.verdict === "impossible") continue;
+      if (entry.challenge < lowest) {
+        lowest = entry.challenge;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  private panelX(): number {
+    return Math.min(640, Math.max(500, this.scale.width * 0.52));
+  }
+
+  /** The profile preview sits under the roster, however long the roster is. */
+  private siteRect(): { x: number; y: number; width: number; height: number } {
+    const width = Math.min(520, Math.max(320, this.scale.width * 0.4));
+    const below = ROW_TOP + this.suitability.length * ROW_HEIGHT + 34;
+    return { x: 48, y: below, width, height: 150 };
+  }
+
+  private buildRows(): void {
+    for (const row of this.rows) row.destroy();
+    for (const marker of this.markers) marker.destroy();
+    this.rows = [];
+    this.markers = [];
+
+    for (let i = 0; i < this.suitability.length; i++) {
+      const entry = this.suitability[i] as VehicleSuitability;
+      // By id, not by index: the survey happens to be built in roster order,
+      // but a row that named the wrong spacecraft beside the right verdict
+      // would be the most convincing kind of wrong.
+      const vehicle = getVehicle(entry.vehicleId);
+      const y = ROW_TOP + i * ROW_HEIGHT;
+
+      const marker = this.add.text(48, y + 2, "", {
+        fontFamily: FONT,
+        fontSize: "14px",
+        color: GOOD,
+      });
+      const title = this.add.text(
+        72,
+        y,
+        `${vehicle.name.toUpperCase().padEnd(28)}${verdictLabel(entry.verdict)}`,
+        { fontFamily: FONT, fontSize: "13px", color: INK }
+      );
+      const numbers = this.add.text(72, y + 18, this.rowNumbers(entry), {
+        fontFamily: FONT,
+        fontSize: "10px",
+        color: verdictColor(entry.verdict),
+      });
+
+      title.setInteractive({ useHandCursor: true });
+      title.on("pointerover", () => this.select(i));
+      title.on("pointerdown", () => this.certifyAndFly());
+
+      this.markers.push(marker);
+      this.rows.push(title, numbers);
+    }
+  }
+
+  private rowNumbers(entry: VehicleSuitability): string {
+    const descent = entry.descent;
+    if (entry.verdict === "impossible") {
+      return `${challengeBar(1)}   T/W ${descent.thrustToWeight.toFixed(2)}   ${entry.headline}`;
+    }
+    return [
+      challengeBar(entry.challenge),
+      `T/W ${descent.thrustToWeight.toFixed(2)}`,
+      `Δv ${deltaVLine(descent.deltaVRequired_ms, descent.deltaVBudget_ms)}`,
+      `hover ${percent(entry.hoverThrottle)} of ${percent(entry.minThrottle)} floor`,
+    ].join("   ");
+  }
+
+  private select(index: number): void {
+    if (this.suitability.length === 0) return;
+    this.selected = Phaser.Math.Wrap(index, 0, this.suitability.length);
+
+    for (let i = 0; i < this.markers.length; i++) {
+      const active = i === this.selected;
+      (this.markers[i] as Phaser.GameObjects.Text).setText(active ? "▸" : "");
+      const title = this.rows[i * 2] as Phaser.GameObjects.Text | undefined;
+      title?.setColor(active ? GOOD : INK);
+    }
+
+    this.status.setText("");
+    this.showAssessment();
+    this.drawSite();
+  }
+
+  private current(): VehicleSuitability {
+    return this.suitability[this.selected] as VehicleSuitability;
+  }
+
+  private currentRef(): ExpeditionRef {
+    const entry = this.current();
+    return { bodyId: entry.bodyId, vehicleId: entry.vehicleId, seed: this.seed };
+  }
+
+  private showAssessment(): void {
+    const entry = this.current();
+    const vehicle = getVehicle(entry.vehicleId);
+
+    this.assessmentHead.setText(verdictLabel(entry.verdict)).setColor(verdictColor(entry.verdict));
+
+    const lines = [entry.headline + ".", "", ...entry.notes.map((note) => `— ${note}`)];
+    this.assessment.setText(lines.join("\n"));
+
+    if (entry.verdict === "impossible") {
+      this.planText.setText(
+        [
+          "NO DESCENT TO PLAN",
+          `${vehicle.name} carries ${deltaVLine(
+            entry.descent.deltaVRequired_ms,
+            entry.descent.deltaVBudget_ms
+          )} and cannot close the gap.`,
+          `Source: ${vehicle.source}`,
+        ].join("\n")
+      );
+      return;
+    }
+
+    const descent = entry.descent;
+    const best = bestRunFor(expeditionIdFor(this.currentRef()));
+    this.planText.setText(
+      [
+        "THE PLANNED DESCENT",
+        `RELEASE AT        ${metres(descent.startAltitude_m)} above the site`,
+        `ENTRY SPEED       ${speed(descent.entrySpeed_ms)} down`,
+        `IGNITE AT         ${metres(descent.ignitionAltitude_m)}, doing ${speed(descent.ignitionSpeed_ms)}`,
+        `BURN              ${clock(descent.burnTime_s)} at full thrust`,
+        `DESIGNED TIME     ${clock(descent.descentTime_s)}`,
+        `CROSSRANGE        ${metres(descent.crossrange_m)} to the pad`,
+        `GEAR              ${vehicle.gear.maxVerticalSpeed_ms} m/s down · ${vehicle.gear.maxHorizontalSpeed_ms} m/s across`,
+        "",
+        best ? `YOUR BEST HERE    ${best.outcome.score}  ·  ${best.outcome.grade}` : "NOT YET FLOWN",
+      ].join("\n")
+    );
+  }
+
+  private drawSite(): void {
+    const entry = this.current();
+    const plan = planFor(this.currentRef());
+
+    // The plan is drawable either way — `planExpedition` falls back to a
+    // hull-scaled release height for a pairing with no descent — so an
+    // impossible pairing still shows the ground, and the label carries the
+    // fact that nobody will ever fly it.
+    this.site?.draw(
+      this.siteRect(),
+      plan.terrain,
+      plan.body,
+      plan.startDownrange_m,
+      plan.startAltitude_m,
+      plan.targetX_m
+    );
+
+    if (entry.verdict === "impossible") {
+      this.siteLabel
+        .setText(`${plan.siteName.toUpperCase()}  ·  no descent planned for this pairing`)
+        .setColor(FAINT);
+      return;
+    }
+    this.siteLabel
+      .setText(`${plan.siteName.toUpperCase()}  ·  ${expeditionIdFor(plan.ref)}`)
+      .setColor(DIM);
+  }
+
+  private reroll(): void {
+    this.seed = mix(this.seed);
+    this.status.setText("");
+    this.drawSite();
+    // The plan's altitudes do not move with the seed, but "your best here"
+    // does: a re-rolled site is a different expedition with its own record.
+    this.showAssessment();
+  }
+
+  /**
+   * Certify, then brief.
+   *
+   * The analytic verdict is right about physics and silent about whether the
+   * guidance law can fly it. The solver is the gate of record, so it runs
+   * before the briefing opens — and the briefing then reads the same cached
+   * certificate rather than solving a second time.
+   */
+  private certifyAndFly(): void {
+    const entry = this.current();
+    if (entry.verdict === "impossible") {
+      this.status.setText(`${entry.headline}. There is no descent to fly.`).setColor(BAD);
+      return;
+    }
+
+    const ref = this.currentRef();
+    if (isCertificationCached(ref)) {
+      this.finishCertification(ref);
+      return;
+    }
+
+    // A certificate is a full simulated descent, several times over when the
+    // solver's retry ladder runs. Say what is happening, then do it on the
+    // next tick so the message is actually painted.
+    this.status.setText("CERTIFYING — flying the autopilot down this site…").setColor(DIM);
+    this.time.delayedCall(16, () => this.finishCertification(ref));
+  }
+
+  private finishCertification(ref: ExpeditionRef): void {
+    const solution = certifyExpedition(ref);
+    if (!solution.feasible) {
+      this.status
+        .setText(
+          `NOT CERTIFIED — the autopilot could not land it: ${solution.failure}. Re-roll the site (R) or pick another spacecraft.`
+        )
+        .setColor(BAD);
+      return;
+    }
+    this.scene.start("Brief", { missionId: expeditionIdFor(ref), returnTo: "Outfit" });
+  }
+
+  private text(
+    x: number,
+    y: number,
+    value: string,
+    size: number,
+    color: string,
+    extra: Partial<Phaser.Types.GameObjects.Text.TextStyle> = {}
+  ): Phaser.GameObjects.Text {
+    const t = this.add.text(x, y, value, {
+      fontFamily: FONT,
+      fontSize: `${size}px`,
+      color,
+      ...extra,
+    });
+    this.owned.push(t);
+    return t;
+  }
+
+  private shutdown(): void {
+    const keyboard = this.input.keyboard;
+    for (const key of ["DOWN", "UP", "ENTER", "SPACE", "R", "ESC"]) {
+      keyboard?.off(`keydown-${key}`);
+    }
+    for (const object of this.owned) object.destroy();
+    for (const row of this.rows) row.destroy();
+    for (const marker of this.markers) marker.destroy();
+    this.site?.destroy();
+    this.owned.length = 0;
+    this.rows = [];
+    this.markers = [];
+    this.site = null;
+  }
+}
+
+/** FNV-1a, same as the authored mission table uses to seed its terrain. */
+function hashString(value: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** Advance a seed to an unrelated one, so a re-roll is a new place. */
+function mix(seed: number): number {
+  let h = (seed + 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}

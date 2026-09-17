@@ -7,17 +7,19 @@
  * If any of them built a config that differed by a single field the tick hashes
  * would diverge and every stored run on that mission would read as tampered.
  */
-import type { FlightConfig } from "@engine/sim/flight";
+import { DEFAULT_FLIGHT_SEED, type FlightConfig } from "@engine/sim/flight";
 import type { Mission } from "./missions";
 
 /**
  * The seed every run of every mission uses.
  *
  * Fixed rather than random: two pilots flying the same mission must be flying
- * the same mission, or the leaderboard is meaningless. Randomised starts belong
- * to the daily challenge, which will carry its own seed in the record.
+ * the same mission, or the leaderboard is meaningless. Re-exported from the
+ * engine rather than written again here, because the expedition certifier
+ * flies its descents with the same constant — two copies of it would one day
+ * be two different numbers, and every stored run would read as tampered.
  */
-export const MISSION_SEED = 20260915;
+export const MISSION_SEED = DEFAULT_FLIGHT_SEED;
 
 export function flightConfigFor(mission: Mission, seed = MISSION_SEED): FlightConfig {
   return {

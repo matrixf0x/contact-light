@@ -23,6 +23,13 @@ import { bestRunFor } from "../store/flightLog";
 import { clock, DIM, FAINT, FONT, GOOD, INK, WARN, BAD } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
+/** What ESC says it will do, per caller. */
+const BACK_LABELS: Readonly<Record<string, string>> = {
+  Menu: "back to mission select",
+  Outfit: "back to the spacecraft roster",
+  Atlas: "back to the atlas",
+};
+
 const DIFFICULTY_COLOR: Readonly<Record<string, string>> = {
   routine: GOOD,
   demanding: GOOD,
@@ -32,14 +39,25 @@ const DIFFICULTY_COLOR: Readonly<Record<string, string>> = {
 
 export class BriefScene extends Phaser.Scene {
   private mission!: Mission;
+  /**
+   * Where ESC goes back to.
+   *
+   * Mission select is the default, and it was the only caller until the atlas
+   * arrived. An expedition briefing reached from the outfit screen has to
+   * return there instead, or backing out of a derived descent drops the player
+   * onto a list of six authored ones with no way back to the world they were
+   * looking at.
+   */
+  private returnTo = "Menu";
   private readonly owned: Phaser.GameObjects.GameObject[] = [];
 
   constructor() {
     super({ key: "Brief" });
   }
 
-  init(data: { missionId: string }): void {
+  init(data: { missionId: string; returnTo?: string }): void {
     this.mission = getMission(data.missionId);
+    this.returnTo = data.returnTo ?? "Menu";
   }
 
   create(): void {
@@ -54,7 +72,7 @@ export class BriefScene extends Phaser.Scene {
     const keyboard = this.input.keyboard!;
     keyboard.on("keydown-ENTER", () => this.fly());
     keyboard.on("keydown-SPACE", () => this.fly());
-    keyboard.on("keydown-ESC", () => this.scene.start("Menu"));
+    keyboard.on("keydown-ESC", () => this.scene.start(this.returnTo));
 
     if (isSolved(m)) {
       this.body(getSolution(m));
@@ -241,7 +259,13 @@ export class BriefScene extends Phaser.Scene {
       12,
       DIM
     );
-    this.text(48, height - 46, "ENTER  fly the mission          ESC  back to mission select", 13, DIM);
+    this.text(
+      48,
+      height - 46,
+      `ENTER  fly the mission          ESC  ${BACK_LABELS[this.returnTo] ?? "back"}`,
+      13,
+      DIM
+    );
   }
 
   private text(
