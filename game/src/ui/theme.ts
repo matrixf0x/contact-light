@@ -42,10 +42,17 @@ export function degrees(radians: number): string {
   return ((radians * 180) / Math.PI).toFixed(1);
 }
 
-/** A duration in seconds as m:ss.s, which is how a descent clock reads. */
+/**
+ * A duration in seconds as m:ss.s, which is how a descent clock reads.
+ *
+ * Rounded to tenths *before* the minutes are split off. Splitting first and
+ * rounding after printed a descent of 59.96 s as "0:60.0", because the seconds
+ * field was rounded up past the minute it belonged to.
+ */
 export function clock(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds - minutes * 60;
+  const tenths = Math.max(0, Math.round(seconds * 10));
+  const minutes = Math.floor(tenths / 600);
+  const rest = (tenths - minutes * 600) / 10;
   return `${minutes}:${rest < 10 ? "0" : ""}${rest.toFixed(1)}`;
 }
 

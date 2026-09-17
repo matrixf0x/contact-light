@@ -15,6 +15,7 @@
 import type { FlightRecord } from "@engine/replay/types";
 import { RECORD_VERSION } from "@engine/replay/record";
 import { journalTicks } from "@engine/replay/journal";
+import { hasMission } from "../data/missions";
 
 const STORAGE_KEY = "contact-light.flight-log.v1";
 
@@ -58,6 +59,12 @@ function isRecord(value: unknown): value is FlightRecord {
   if (typeof value !== "object" || value === null) return false;
   const r = value as Partial<FlightRecord>;
   if (typeof r.missionId !== "string" || r.missionId.length === 0) return false;
+  // Naming a mission this build does not have makes a record unreadable rather
+  // than merely old: the log draws every column of a row — name, gear limits,
+  // par — from the mission table, and asking for a retired id throws. One such
+  // entry used to take the whole flight log screen down, including the delete
+  // key that would have removed it.
+  if (!hasMission(r.missionId)) return false;
   if (typeof r.journal !== "string") return false;
   if (typeof r.finalHash !== "string" || !/^[0-9a-f]{8}$/.test(r.finalHash)) return false;
   if (typeof r.ticks !== "number" || !Number.isFinite(r.ticks) || r.ticks < 0) return false;
@@ -76,7 +83,10 @@ function isRecord(value: unknown): value is FlightRecord {
 
 function read(): FlightRecord[] {
   const store = storage();
-  if (!store) return memoryLog;
+  // A copy, not the array itself: `listRuns` sorts what it is given, and handing
+  // out the live log let that sort — and anything else a caller did to the
+  // result — reorder and truncate the session's only copy of the history.
+  if (!store) return [...memoryLog];
 
   const raw = store.getItem(STORAGE_KEY);
   if (raw === null) return [];

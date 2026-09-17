@@ -8,7 +8,9 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p game/tsconfig.json --noEmit",
+    "typecheck:engine": "tsc --noEmit",
+    "typecheck:game": "tsc -p game/tsconfig.json --noEmit",
     "lint:determinism": "node scripts/check-determinism.cjs"
   },
   "devDependencies": {

@@ -20,6 +20,7 @@ import { LanderView } from "../render/LanderView";
 import { Starfield } from "../render/Starfield";
 import { TerrainView } from "../render/TerrainView";
 import { getMission, type Mission } from "../data/missions";
+import { teardownOnShutdown } from "./lifecycle";
 
 /**
  * Camera framing.
@@ -63,6 +64,9 @@ export class FlightScene extends Phaser.Scene {
 
   create(): void {
     const m = this.mission;
+
+    // Phaser never calls `shutdown` by itself — see ./lifecycle.
+    teardownOnShutdown(this, () => this.shutdown());
 
     // The identical config the solver and the verifier use. Building it here
     // by hand is how a run becomes unverifiable: one field out of step and the

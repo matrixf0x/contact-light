@@ -27,6 +27,7 @@ import { getGhostSeries, getSolution, parFor } from "../data/solutions";
 import { ReplayStage } from "../render/ReplayStage";
 import { TelemetryChart } from "../render/TelemetryChart";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, WARN } from "../ui/theme";
+import { teardownOnShutdown } from "./lifecycle";
 
 export interface DebriefData {
   /** The run to examine. Comes from the result screen or the flight log. */
@@ -75,6 +76,12 @@ export class DebriefScene extends Phaser.Scene {
   }
 
   create(): void {
+    // Phaser never calls `shutdown` by itself — see ./lifecycle. The stage and
+    // the chart hold their own Graphics objects, so this is what stops a second
+    // visit drawing over the first one's.
+    this.owned.length = 0;
+    teardownOnShutdown(this, () => this.shutdown());
+
     const config = flightConfigFor(this.mission, this.record.seed);
 
     // Re-flying the record is also how it is verified: if the journal does not

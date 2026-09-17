@@ -20,6 +20,7 @@ import { getMission, type Mission } from "../data/missions";
 import { getSolution, parFor } from "../data/solutions";
 import { runsForMission } from "../store/flightLog";
 import { BAD, clock, DIM, FONT, GOOD, INK, limitColor, WARN } from "../ui/theme";
+import { teardownOnShutdown } from "./lifecycle";
 
 interface ResultData {
   readonly missionId: string;
@@ -40,6 +41,9 @@ export class ResultScene extends Phaser.Scene {
   }
 
   create(): void {
+    // Phaser never calls `shutdown` by itself — see ./lifecycle.
+    teardownOnShutdown(this, () => this.shutdown());
+
     const record = this.result.record;
     const outcome = record.outcome;
     const gear = this.mission.vehicle.gear;

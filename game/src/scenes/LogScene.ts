@@ -20,6 +20,7 @@ import { getMission } from "../data/missions";
 import { parFor } from "../data/solutions";
 import { isReplayable, listRuns, removeRun } from "../store/flightLog";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, shortDate, WARN } from "../ui/theme";
+import { teardownOnShutdown } from "./lifecycle";
 
 const ROW_HEIGHT = 44;
 const MAX_VISIBLE_ROWS = 12;
@@ -43,6 +44,12 @@ export class LogScene extends Phaser.Scene {
   }
 
   create(): void {
+    // Phaser never calls `shutdown` by itself — see ./lifecycle. Without this
+    // the `owned` list grew by a screenful of text on every visit, all of it
+    // already destroyed by the display list.
+    this.owned.length = 0;
+    teardownOnShutdown(this, () => this.shutdown());
+
     this.records = listRuns();
     this.selected = 0;
     this.scrollTop = 0;

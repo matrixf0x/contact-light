@@ -21,6 +21,7 @@ import { getSolution, isSolved } from "../data/solutions";
 import { getMission, type Mission } from "../data/missions";
 import { bestRunFor } from "../store/flightLog";
 import { clock, DIM, FAINT, FONT, GOOD, INK, WARN, BAD } from "../ui/theme";
+import { teardownOnShutdown } from "./lifecycle";
 
 const DIFFICULTY_COLOR: Readonly<Record<string, string>> = {
   routine: GOOD,
@@ -43,6 +44,10 @@ export class BriefScene extends Phaser.Scene {
 
   create(): void {
     const m = this.mission;
+
+    // Phaser never calls `shutdown` by itself — see ./lifecycle.
+    this.owned.length = 0;
+    teardownOnShutdown(this, () => this.shutdown());
 
     this.header();
 

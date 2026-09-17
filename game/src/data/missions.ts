@@ -200,3 +200,15 @@ export function getMission(id: string): Mission {
   if (!mission) throw new Error(`Unknown mission "${id}"`);
   return mission;
 }
+
+/**
+ * Whether this build still has a mission.
+ *
+ * `getMission` throws, which is right for a scene that was handed an id by
+ * another scene: that is a programming error. It is not right for a stored
+ * flight record, whose id was written by whatever build the player had last
+ * week. The flight log asks this before it trusts one.
+ */
+export function hasMission(id: string): boolean {
+  return MISSIONS.some((m) => m.id === id);
+}

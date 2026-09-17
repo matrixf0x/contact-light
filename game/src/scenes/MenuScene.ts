@@ -13,6 +13,7 @@ import { MISSIONS, type Mission } from "../data/missions";
 import { isSolved, parFor } from "../data/solutions";
 import { bestRunFor, listRuns } from "../store/flightLog";
 import { DIM, FONT, GOOD as ACCENT, INK } from "../ui/theme";
+import { teardownOnShutdown } from "./lifecycle";
 
 export class MenuScene extends Phaser.Scene {
   private rows: Phaser.GameObjects.Container[] = [];
@@ -26,6 +27,15 @@ export class MenuScene extends Phaser.Scene {
   create(): void {
     const width = this.scale.width;
     const height = this.scale.height;
+
+    // Phaser reuses this instance on every `scene.start("Menu")`, so the rows
+    // built on the last visit are still listed here — and were destroyed with
+    // the display list when the scene shut down. Selecting one of those reads
+    // `getAt(0)` off an emptied container and throws, which killed the menu the
+    // first time a player came back to it from a flight, a debrief or the log.
+    this.rows = [];
+    this.selected = 0;
+    teardownOnShutdown(this, () => this.shutdown());
 
     this.add
       .text(48, 48, "CONTACT LIGHT", {
@@ -171,5 +181,11 @@ export class MenuScene extends Phaser.Scene {
 
   private launch(): void {
     this.scene.start("Brief", { missionId: MISSIONS[this.selected]!.id });
+  }
+
+  private shutdown(): void {
+    // The containers themselves belong to the display list, which destroys
+    // them. Dropping the references is what stops the next `create` seeing them.
+    this.rows = [];
   }
 }
