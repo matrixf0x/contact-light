@@ -16,6 +16,7 @@ import {
   deltaVLine,
   escapeLine,
   gravityLine,
+  hoverLine,
   metres,
   percent,
   rosterColor,
@@ -145,6 +146,27 @@ describe("rosterLine", () => {
 
   it("counts the comfortable pairings where there are some", () => {
     expect(rosterLine(suitability("luna"))).toMatch(/\d of 5 can land, \d comfortably/);
+  });
+});
+
+describe("hoverLine", () => {
+  const assess = (bodyId: string, vehicleId: string) =>
+    assessSuitability(getBody(bodyId), getVehicle(vehicleId));
+
+  it("compares the hover against the floor when the floor is what binds", () => {
+    // A Falcon 9 stage needs 6% throttle to hover on Luna and its Merlin stops
+    // at 40%.
+    expect(hoverLine(assess("luna", "falcon9-booster"))).toMatch(/under 40% floor$/);
+  });
+
+  it("names the locked band when that is what binds", () => {
+    // An Apollo LM needs 60% on Io, which is above the 10% floor and inside
+    // the restriction band — so "of 10% floor" would read as comfortable.
+    expect(hoverLine(assess("io", "apollo-lm"))).toBe("hover 60% inside a locked band");
+  });
+
+  it("states the margin over the floor when the vehicle can hold station", () => {
+    expect(hoverLine(assess("luna", "apollo-lm"))).toMatch(/^hover \d+% of 10% floor$/);
   });
 });
 

@@ -29,8 +29,8 @@ import { SiteProfile } from "../render/SiteProfile";
 import {
   challengeBar,
   deltaVLine,
+  hoverLine,
   metres,
-  percent,
   speed,
   verdictColor,
   verdictLabel,
@@ -40,6 +40,9 @@ import { teardownOnShutdown } from "./lifecycle";
 
 const ROW_TOP = 176;
 const ROW_HEIGHT = 46;
+
+/** Distance from the bottom of the viewport to the status line. */
+const STATUS_OFFSET = 76;
 
 export class OutfitScene extends Phaser.Scene {
   private bodyId = "luna";
@@ -120,7 +123,7 @@ export class OutfitScene extends Phaser.Scene {
     this.siteLabel = this.text(48, this.siteRect().y - 22, "", 11, DIM);
     this.site = new SiteProfile(this);
 
-    this.status = this.text(48, this.scale.height - 76, "", 12, WARN, {
+    this.status = this.text(48, this.scale.height - STATUS_OFFSET, "", 12, WARN, {
       wordWrap: { width: Math.min(900, this.scale.width - 96) },
     });
     this.text(
@@ -165,11 +168,20 @@ export class OutfitScene extends Phaser.Scene {
     return Math.min(640, Math.max(500, this.scale.width * 0.52));
   }
 
-  /** The profile preview sits under the roster, however long the roster is. */
+  /**
+   * The profile preview sits under the roster, however long the roster is.
+   *
+   * Its height is what gives, not its position: the status line and the key
+   * legend are pinned to the bottom of the viewport, and a fixed 150 px box
+   * drawn under a five-row roster crosses both of them on anything shorter
+   * than about 640 px. Shrinking the preview keeps the text readable, and the
+   * profile still reads at 80 px because the shape is what it is for.
+   */
   private siteRect(): { x: number; y: number; width: number; height: number } {
     const width = Math.min(520, Math.max(320, this.scale.width * 0.4));
-    const below = ROW_TOP + this.suitability.length * ROW_HEIGHT + 34;
-    return { x: 48, y: below, width, height: 150 };
+    const top = ROW_TOP + this.suitability.length * ROW_HEIGHT + 34;
+    const available = this.scale.height - STATUS_OFFSET - 12 - top;
+    return { x: 48, y: top, width, height: Math.max(80, Math.min(150, available)) };
   }
 
   private buildRows(): void {
@@ -221,7 +233,7 @@ export class OutfitScene extends Phaser.Scene {
       challengeBar(entry.challenge),
       `T/W ${descent.thrustToWeight.toFixed(2)}`,
       `Δv ${deltaVLine(descent.deltaVRequired_ms, descent.deltaVBudget_ms)}`,
-      `hover ${percent(entry.hoverThrottle)} of ${percent(entry.minThrottle)} floor`,
+      hoverLine(entry),
     ].join("   ");
   }
 

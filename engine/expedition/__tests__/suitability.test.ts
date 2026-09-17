@@ -7,9 +7,16 @@
  * Surveyor. If any of them stops being true, either the catalogue data changed
  * or the arithmetic did, and both are worth a failing test.
  */
+import { BODIES } from "../../bodies/catalog";
 import { getBody } from "../../bodies/catalog";
-import { getVehicle } from "../../sim/vehicles";
-import { assessSuitability, hoverThrottle, minimumThrottle } from "../suitability";
+import { VEHICLES, getVehicle, resolveThrottle } from "../../sim/vehicles";
+import {
+  assessSuitability,
+  canHoldThrottle,
+  hoverThrottle,
+  minimumThrottle,
+  throttleLockout,
+} from "../suitability";
 
 const apollo = getVehicle("apollo-lm");
 const surveyor = getVehicle("surveyor");
@@ -22,6 +29,40 @@ describe("minimumThrottle", () => {
     // The LM descent engine has two bands, 10-60% and 92.5-100%.
     expect(minimumThrottle(apollo)).toBeCloseTo(0.1, 9);
     expect(minimumThrottle(falcon)).toBeCloseTo(0.4, 9);
+  });
+});
+
+describe("canHoldThrottle", () => {
+  it("refuses a setting inside the LM's restriction band", () => {
+    // 10-60 % and 92.5-100 %. Seventy per cent is above every floor in the
+    // roster and is still not a setting this engine will hold.
+    expect(canHoldThrottle(apollo, 0.55)).toBe(true);
+    expect(canHoldThrottle(apollo, 0.7)).toBe(false);
+    expect(canHoldThrottle(apollo, 0.95)).toBe(true);
+    expect(canHoldThrottle(apollo, 0.05)).toBe(false);
+  });
+
+  it("agrees with what the simulation would actually deliver", () => {
+    for (const vehicle of VEHICLES) {
+      for (const request of [0.05, 0.12, 0.3, 0.45, 0.6, 0.61, 0.75, 0.93, 1]) {
+        expect(canHoldThrottle(vehicle, request)).toBe(
+          resolveThrottle(vehicle, request) === request
+        );
+      }
+    }
+  });
+});
+
+describe("throttleLockout", () => {
+  it("names both edges of the forbidden region", () => {
+    expect(throttleLockout(apollo, 0.7)).toEqual({ below: 0.6, above: 0.925 });
+  });
+
+  it("is null for a holdable setting and for one merely under the floor", () => {
+    expect(throttleLockout(apollo, 0.5)).toBeNull();
+    // Under every band: that is a floor, not a lockout, and the note for it
+    // has to say "will not go below" rather than "is locked out between".
+    expect(throttleLockout(falcon, 0.2)).toBeNull();
   });
 });
 
@@ -85,6 +126,30 @@ describe("the hazards", () => {
     expect(verdict.canHover).toBe(false);
     expect(verdict.verdict).toBe("hazardous");
     expect(verdict.notes.join(" ")).toMatch(/tap the throttle/);
+  });
+
+  it("refuses the hover an Apollo LM cannot hold on Io", () => {
+    // Io is 1.796 m/s², so holding station at ignition mass takes 60.2 % — two
+    // tenths of a per cent above the top of the LM's lower band, and therefore
+    // not a setting the engine will hold at all. Comparing against the 10 %
+    // floor alone called this pairing comfortable.
+    const verdict = assessSuitability(getBody("io"), apollo);
+    expect(verdict.hoverThrottle).toBeGreaterThan(minimumThrottle(apollo));
+    expect(verdict.canHover).toBe(false);
+    expect(verdict.verdict).toBe("hazardous");
+    expect(verdict.notes.join(" ")).toMatch(/locked out between 60% and 93%/);
+  });
+
+  it("never claims a hover the simulation would snap away from", () => {
+    // The atlas's hover claim and the engine's own band snapping have to be
+    // the same statement: `resolveThrottle` is what the flight actually does.
+    for (const body of BODIES) {
+      for (const vehicle of VEHICLES) {
+        const verdict = assessSuitability(body, vehicle);
+        const delivered = resolveThrottle(vehicle, verdict.hoverThrottle);
+        expect(verdict.canHover).toBe(delivered === verdict.hoverThrottle);
+      }
+    }
   });
 
   it("warns when a vehicle can hover full but not empty", () => {

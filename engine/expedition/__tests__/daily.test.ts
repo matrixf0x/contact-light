@@ -12,6 +12,7 @@ import {
   dailyExpeditionAt,
   dailyExpeditionId,
   dailyPairing,
+  dailyWorldIndex,
   millisUntilNextDaily,
   utcDayNumber,
 } from "../daily";
@@ -83,6 +84,13 @@ describe("dailyPairing", () => {
     }
   });
 
+  it("does not repeat a world on the days the old rotation did", () => {
+    // Days 20646 and 20647 both drew Luna, which was already the day before's
+    // draw, so both stepped on by one and both landed on Mimas. The rotation
+    // that only knew yesterday's *uncertified* draw could not see it.
+    expect(pick(20_646).bodyId).not.toBe(pick(20_647).bodyId);
+  });
+
   it("never offers a pairing the algebra rejected", () => {
     for (const day of DAYS) {
       expect(pick(day).verdict).not.toBe("impossible");
@@ -92,6 +100,48 @@ describe("dailyPairing", () => {
   it("tours the catalogue rather than settling on one world", () => {
     const bodies = new Set(DAYS.map((day) => pick(day).bodyId));
     expect(bodies.size).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe("dailyWorldIndex", () => {
+  /**
+   * The rotation, over a century of days.
+   *
+   * `dailyPairing` can only be scanned for a week or two in a test, because
+   * every day it answers costs a simulated descent. The non-repeat rule lives
+   * here instead, where it is closed-form integer arithmetic and can be
+   * checked across every day this game will ever be played on.
+   */
+  it("never draws the same world two days running", () => {
+    // Collected rather than asserted per day: a quarter of a million `expect`
+    // calls would dominate the run time of the whole suite.
+    const faults: string[] = [];
+    for (const count of [2, 3, 5, 21, 27, 135]) {
+      let previous = dailyWorldIndex(19_999, count);
+      for (let day = 20_000; day < 56_000; day++) {
+        const index = dailyWorldIndex(day, count);
+        if (index < 0 || index >= count) faults.push(`day ${day} of ${count}: index ${index}`);
+        if (index === previous) faults.push(`day ${day} of ${count}: repeated world ${index}`);
+        previous = index;
+      }
+    }
+    expect(faults).toEqual([]);
+  });
+
+  it("stays on the hashed draw whenever it can", () => {
+    // The step-on is the exception, not the rule: with twenty-one worlds it
+    // should fire on about one day in twenty and never more.
+    const count = 21;
+    let stepped = 0;
+    for (let day = 20_000; day < 24_000; day++) {
+      if (dailyWorldIndex(day, count) !== dailyWorldIndex(day, count, 0)) stepped += 1;
+    }
+    expect(stepped).toBeGreaterThan(0);
+    expect(stepped).toBeLessThan(4000 / 8);
+  });
+
+  it("is a single world when the catalogue has only one", () => {
+    expect(dailyWorldIndex(20_713, 1)).toBe(0);
   });
 });
 

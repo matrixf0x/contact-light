@@ -95,6 +95,78 @@ export function minimumThrottle(vehicle: Vehicle): number {
 }
 
 /**
+ * True when the engine can actually be held at this setting.
+ *
+ * `minimumThrottle` is not the whole answer, because a band minimum is only a
+ * floor when there is one band. The Apollo LM descent engine has two — 10-60 %
+ * and 92.5-100 % — and the region between them is a real lockout that
+ * `resolveThrottle` snaps a request out of, exactly as the throat of the real
+ * engine did. A pairing whose hover setting lands in that gap cannot hold
+ * station however far above the floor the number looks, so asking "is it above
+ * the floor?" would tell the player the opposite of the truth.
+ */
+export function canHoldThrottle(vehicle: Vehicle, fraction: number): boolean {
+  for (const band of vehicle.throttleBands) {
+    if (fraction >= band.min && fraction <= band.max) return true;
+  }
+  return false;
+}
+
+/**
+ * The forbidden region a setting falls inside, or null when it is holdable or
+ * simply below the floor.
+ *
+ * Both edges are returned because both are what a note has to name: the top of
+ * the band underneath is the most thrust you can hold, and the bottom of the
+ * band above is the least you can step up to.
+ */
+export function throttleLockout(
+  vehicle: Vehicle,
+  fraction: number
+): { readonly below: number; readonly above: number } | null {
+  if (canHoldThrottle(vehicle, fraction)) return null;
+
+  let below = -Infinity;
+  let above = Infinity;
+  for (const band of vehicle.throttleBands) {
+    if (band.max < fraction && band.max > below) below = band.max;
+    if (band.min > fraction && band.min < above) above = band.min;
+  }
+  if (below === -Infinity || above === Infinity) return null;
+  return { below, above };
+}
+
+/**
+ * Why a setting cannot be held, phrased for a note — or null when it can.
+ *
+ * Two different facts wear the same verdict: a setting under the floor, and a
+ * setting inside a restriction band. Telling a player "the engine will not go
+ * below 10 %" about a 60 % hover would be arithmetic they can see is wrong.
+ */
+function throttleObstruction(vehicle: Vehicle, fraction: number): string | null {
+  const lockout = throttleLockout(vehicle, fraction);
+  if (lockout) {
+    return `this engine is locked out between ${pct(lockout.below)} and ${pct(
+      lockout.above
+    )} — a real restriction band, not a rounding`;
+  }
+  if (!canHoldThrottle(vehicle, fraction)) {
+    return `the engine will not go below ${pct(minimumThrottle(vehicle))}`;
+  }
+  return null;
+}
+
+/**
+ * A throttle fraction as a percentage.
+ *
+ * Sub-one-per-cent settings keep two decimals: a Falcon 9 stage needs 0.45 % to
+ * hover on Enceladus, and a note reading "needs 0 %" hides the whole point.
+ */
+function pct(fraction: number): string {
+  return `${(fraction * 100).toFixed(fraction < 0.01 ? 2 : 0)}%`;
+}
+
+/**
  * Throttle fraction needed to hold station, at a given mass.
  *
  * Worth asking twice. At ignition the vehicle is heavy and hovering is easy;
@@ -113,7 +185,10 @@ export function assessSuitability(body: CelestialBody, vehicle: Vehicle): Vehicl
   const minThrottle = minimumThrottle(vehicle);
   const hoverWet = hoverThrottle(body, vehicle, wet);
   const hoverDry = hoverThrottle(body, vehicle, vehicle.dryMass_kg);
-  const canHover = hoverWet >= minThrottle;
+  // Band-aware, not floor-aware: see `canHoldThrottle`. An Apollo LM on Io
+  // needs 60.2 % to hold station and its engine stops at 60 %, which the floor
+  // comparison alone would have called comfortable.
+  const canHover = canHoldThrottle(vehicle, hoverWet);
   const surfaceDensity = densityAt(body, 0);
   const terminal = terminalVelocity(
     body,
@@ -195,15 +270,19 @@ export function assessSuitability(body: CelestialBody, vehicle: Vehicle): Vehicl
   if (!canHover) {
     verdict = "hazardous";
     notes.push(
-      `It cannot hover. Holding station needs ${(hoverWet * 100).toFixed(0)}% throttle and the engine will not go below ${(
-        minThrottle * 100
-      ).toFixed(0)}% — tap the throttle, never hold it.`
+      `It cannot hover. Holding station needs ${pct(hoverWet)} throttle and ${throttleObstruction(
+        vehicle,
+        hoverWet
+      )} — tap the throttle, never hold it.`
     );
-  } else if (hoverDry < minThrottle) {
+  } else if (!canHoldThrottle(vehicle, hoverDry)) {
     notes.push(
-      `It can hover full and not empty: hover needs ${(hoverWet * 100).toFixed(0)}% now and ${(
-        hoverDry * 100
-      ).toFixed(0)}% by touchdown, against a ${(minThrottle * 100).toFixed(0)}% floor. The last few seconds will push you back up.`
+      `It can hover full and not empty: hover needs ${pct(hoverWet)} now and ${pct(
+        hoverDry
+      )} by touchdown, and ${throttleObstruction(
+        vehicle,
+        hoverDry
+      )}. The last few seconds will push you back up.`
     );
   }
 

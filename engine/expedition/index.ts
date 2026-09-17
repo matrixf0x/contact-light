@@ -6,7 +6,13 @@
  */
 export * from "./types";
 export { descentProfileFor, entrySpeedFor, TARGET_DESCENT_S, MIN_ESCAPE_VELOCITY_MS } from "./descent";
-export { assessSuitability, hoverThrottle, minimumThrottle } from "./suitability";
+export {
+  assessSuitability,
+  canHoldThrottle,
+  hoverThrottle,
+  minimumThrottle,
+  throttleLockout,
+} from "./suitability";
 export {
   atlasOrder,
   flyablePairings,

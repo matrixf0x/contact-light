@@ -62,27 +62,77 @@ function seedForDay(day: number): number {
 }
 
 /**
+ * How far back the rotation looks.
+ *
+ * Today's world has to know yesterday's, which has to know the day before's,
+ * so the rule is a chain and the chain has to be cut somewhere. Cutting it is
+ * safe because two chains cut on different days converge: any day whose own
+ * draw matches neither chain's running world is a day both chains take that
+ * draw, and with twenty-one worlds that is nineteen days in twenty. Thirty-two
+ * links leaves the odds of two consecutive days disagreeing about what
+ * yesterday was at (2/21)³², which is nought. Every link is three integer
+ * multiplies and no simulation, so the walk is free.
+ */
+const MAX_LOOKBACK_DAYS = 32;
+
+/**
+ * Which world a day draws, as an index into the grouped pairings.
+ *
+ * Exported because the property that matters — never the same world two days
+ * running — is a statement about tens of thousands of days, and proving it
+ * through `dailyPairing` would mean tens of thousands of simulated descents.
+ *
+ * The draw is hashed, and when it lands on the world the chain says was
+ * yesterday's, it steps on by a *hashed* stride. Both halves of that are
+ * necessary. Comparing against yesterday's *raw* draw instead of yesterday's
+ * answer is what let the atlas offer Mimas on both day 20646 and day 20647:
+ * three days running drew Luna, so the last two both stepped off it. And a
+ * fixed step of one would send both of those days to the same neighbour even
+ * with the comparison fixed.
+ */
+export function dailyWorldIndex(day: number, count: number, depth = MAX_LOOKBACK_DAYS): number {
+  if (count < 2) return 0;
+  // Two worlds have exactly one repeat-free sequence, and it is not reachable
+  // by drawing and stepping: the chain would have to be infinitely long to
+  // stay in phase. Alternate on the day number instead.
+  if (count === 2) return (((day % 2) + 2) % 2 + hash(0, 0)) % 2;
+
+  const raw = hash(day, 0) % count;
+  if (depth <= 0) return raw;
+
+  const previous = dailyWorldIndex(day - 1, count, depth - 1);
+  if (raw !== previous) return raw;
+  return (raw + 1 + (hash(day, 3) % (count - 1))) % count;
+}
+
+/**
  * Walk the day's candidates until one the autopilot can land.
  *
  * The walk is a rotation from a hashed starting point rather than a re-draw,
  * so it stays a pure function of the day: no retry counter, no clock, and the
  * same answer however many times it is called.
+ *
+ * Yesterday's world is skipped rather than being handed in, because the only
+ * honest source for it is the same rule — and the rule is closed form, so
+ * asking it costs a handful of integer multiplies instead of the full
+ * simulated descent that certifying yesterday's pick used to cost.
  */
-function certifiedPick(day: number, avoidBodyId: string | null): VehicleSuitability | null {
+function certifiedPick(day: number): VehicleSuitability | null {
   const groups = bodiesWithPairings();
   if (groups.length === 0) return null;
 
   const seed = seedForDay(day);
-  const firstGroup = hash(day, 0) % groups.length;
+  const firstGroup = dailyWorldIndex(day, groups.length);
+  const yesterdayGroup = groups.length > 1 ? dailyWorldIndex(day - 1, groups.length) : -1;
   const firstVehicle = hash(day, 1);
 
-  // Two passes: the first refuses yesterday's body, the second accepts it
-  // rather than returning nothing at all.
-  for (const allowAvoided of [false, true]) {
+  // Two passes: the first refuses yesterday's world even when the solver turns
+  // today's own down, the second accepts it rather than returning nothing.
+  for (const allowYesterday of [false, true]) {
     for (let step = 0; step < groups.length; step++) {
-      const group = groups[(firstGroup + step) % groups.length] as readonly VehicleSuitability[];
-      const bodyId = (group[0] as VehicleSuitability).bodyId;
-      if (!allowAvoided && bodyId === avoidBodyId) continue;
+      const index = (firstGroup + step) % groups.length;
+      if (!allowYesterday && index === yesterdayGroup) continue;
+      const group = groups[index] as readonly VehicleSuitability[];
 
       for (let pick = 0; pick < group.length; pick++) {
         const pairing = group[(firstVehicle + pick) % group.length] as VehicleSuitability;
@@ -100,9 +150,12 @@ const picks = new Map<number, VehicleSuitability | null>();
 /**
  * The pairing for a given UTC day, certified.
  *
- * Never the same body two days running. With twenty-odd reachable bodies a
- * uniform pick repeats about once a month, and a daily that hands you
- * yesterday's world reads as a bug whatever the arithmetic says.
+ * Never the same world two days running. With twenty-odd reachable bodies a
+ * uniform draw repeats about once a month, and a daily that hands you
+ * yesterday's world reads as a bug whatever the arithmetic says. The rotation
+ * that guarantees it is `dailyWorldIndex`; a world can only come round twice
+ * if the solver refuses every pairing on it, which the second pass allows
+ * rather than offering no daily at all.
  *
  * Returns null only if nothing in the catalogue certifies, which would mean
  * the roster or the solver is broken — the caller shows the atlas without a
@@ -112,10 +165,7 @@ export function dailyPairing(day: number): VehicleSuitability | null {
   const cached = picks.get(day);
   if (cached !== undefined) return cached;
 
-  // Yesterday's pick is computed without a look-back of its own, which bounds
-  // the recursion at one day instead of walking back to the epoch.
-  const yesterday = certifiedPick(day - 1, null);
-  const pick = certifiedPick(day, yesterday?.bodyId ?? null);
+  const pick = certifiedPick(day);
   picks.set(day, pick);
   return pick;
 }

@@ -124,6 +124,24 @@ export function rosterColor(suitability: readonly VehicleSuitability[]): string 
 }
 
 /**
+ * The hover comparison for a roster row, naming the limit that actually binds.
+ *
+ * "hover 60% of 10% floor" is true of an Apollo LM on Io and still reads as
+ * comfortable, because the number that stops it is neither of those two: the
+ * descent engine is locked out between 60% and 92.5%, so a 60.2% hover is not a
+ * setting it will hold. The row has to say which limit it ran into or the
+ * amber verdict beside it looks like a mistake.
+ */
+export function hoverLine(entry: VehicleSuitability): string {
+  const needed = percent(entry.hoverThrottle);
+  if (entry.canHover) return `hover ${needed} of ${percent(entry.minThrottle)} floor`;
+  if (entry.hoverThrottle < entry.minThrottle) {
+    return `hover ${needed} under ${percent(entry.minThrottle)} floor`;
+  }
+  return `hover ${needed} inside a locked band`;
+}
+
+/**
  * A countdown as hh:mm:ss.
  *
  * Zero-padded throughout, because a countdown whose width changes every minute
