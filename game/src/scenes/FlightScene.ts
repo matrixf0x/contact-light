@@ -9,7 +9,11 @@
 import Phaser from "phaser";
 
 import { Flight, DT, TICK_HZ, type FlightInput, type FlightState } from "@engine/sim/flight";
+import { recordRun } from "@engine/replay/record";
 import { elevationAt } from "@engine/terrain/profile";
+import { flightConfigFor } from "../data/flightConfig";
+import { getSolution } from "../data/solutions";
+import { saveRun } from "../store/flightLog";
 import { Controls } from "../input/Controls";
 import { Hud } from "../render/Hud";
 import { LanderView } from "../render/LanderView";
@@ -60,18 +64,11 @@ export class FlightScene extends Phaser.Scene {
   create(): void {
     const m = this.mission;
 
-    this.flight = new Flight({
-      body: m.body,
-      vehicle: m.vehicle,
-      terrain: m.terrain,
-      startAltitude_m: m.startAltitude_m,
-      startDownrange_m: m.startDownrange_m,
-      startVelocityX_ms: m.startVelocityX_ms,
-      startVelocityY_ms: m.startVelocityY_ms,
-      startAngle_rad: 0,
-      targetX_m: m.targetX_m,
-      seed: 20260915,
-    });
+    // The identical config the solver and the verifier use. Building it here
+    // by hand is how a run becomes unverifiable: one field out of step and the
+    // stored journal replays to a different hash.
+    this.journal.length = 0;
+    this.flight = new Flight(flightConfigFor(m));
 
     this.starfield = new Starfield(this, m.body, 7);
     this.terrainView = new TerrainView(this, m.terrain, m.body);
@@ -91,14 +88,30 @@ export class FlightScene extends Phaser.Scene {
     this.render(state);
 
     if (state.status !== "flying") {
-      this.scene.start("Result", {
-        missionId: this.mission.id,
-        state,
-        missDistance_m: this.flight.distanceFromTarget_m(),
-        propellantUsed_kg: this.flight.propellantUsed_kg(),
-        journalLength: this.journal.length,
-      });
+      this.finish();
     }
+  }
+
+  /**
+   * Store the run, then hand it to the results screen.
+   *
+   * The journal is recorded here rather than reconstructed later because this
+   * is the only place the actual inputs exist. Everything downstream — the
+   * result, the debrief, the flight log, and eventually a leaderboard
+   * submission — works from the record, so they all agree by construction.
+   */
+  private finish(): void {
+    const mission = this.mission;
+    const solution = getSolution(mission);
+    const record = recordRun(
+      { missionId: mission.id, recordedAt_ms: Date.now() },
+      flightConfigFor(mission),
+      this.journal,
+      solution.parPropellantRemaining_kg
+    );
+    saveRun(record);
+
+    this.scene.start("Result", { missionId: mission.id, record });
   }
 
   /**

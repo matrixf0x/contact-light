@@ -169,6 +169,46 @@ export const VIKRAM: Vehicle = {
 };
 
 /**
+ * Phoenix, on its terminal descent to Vastitas Borealis.
+ *
+ * Added because the solver proved the rest of the roster cannot land on Mars.
+ * An Apollo LM at powered-descent mass weighs 56 kN in 3.72 m/s² and its
+ * descent engine produces 45 kN — thrust-to-weight of 0.8, so it cannot hold
+ * itself up, let alone stop. That is not a tuning problem, it is the reason
+ * Mars landers are small: Phoenix is a fifth of a tonne under twelve pulsed
+ * monopropellant thrusters and arrives with T/W near 2.6.
+ *
+ * The thrusters are pulse-width modulated rather than throttled, which is why
+ * the usable band starts as low as it does — the engine is either firing or it
+ * is not, and the average is set by duty cycle.
+ */
+export const PHOENIX: Vehicle = {
+  id: "phoenix",
+  name: "Phoenix",
+  operator: "NASA",
+  year: 2008,
+  dryMass_kg: 364,
+  propellantMass_kg: 67,
+  maxThrust_N: 3516,
+  specificImpulse_s: 220,
+  throttleBands: [{ min: 0.12, max: 1.0 }],
+  rcsTorque_Nm: 520,
+  dragCoefficient: 1.2,
+  referenceArea_m2: 5.5,
+  momentOfInertia_kgm2: 340,
+  halfWidth_m: 1.1,
+  halfHeight_m: 0.9,
+  gear: {
+    maxVerticalSpeed_ms: 2.4,
+    maxHorizontalSpeed_ms: 1.0,
+    maxTilt_rad: 0.3,
+    span_m: 5.5,
+  },
+  source: "NASA Phoenix Mars Lander press kit; NSSDCA 2007-034A",
+  note: "Twelve pulsed hydrazine thrusters. Small, because nothing large can hold itself up on Mars.",
+};
+
+/**
  * Falcon 9 first stage, landing configuration.
  *
  * The famous constraint is real and it is modelled exactly: a single Merlin at
@@ -207,6 +247,7 @@ export const FALCON9_BOOSTER: Vehicle = {
 export const VEHICLES: readonly Vehicle[] = [
   SURVEYOR,
   APOLLO_LM,
+  PHOENIX,
   VIKRAM,
   FALCON9_BOOSTER,
 ] as const;

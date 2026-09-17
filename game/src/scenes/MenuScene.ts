@@ -8,12 +8,11 @@
 import Phaser from "phaser";
 
 import { escapeVelocity } from "@engine/bodies/environment";
+import { starGlyphs, rateRun } from "@engine/mission/rating";
 import { MISSIONS, type Mission } from "../data/missions";
-
-const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
-const INK = "#e8eef8";
-const DIM = "#7f8b9e";
-const ACCENT = "#5fe0a8";
+import { isSolved, parFor } from "../data/solutions";
+import { bestRunFor, listRuns } from "../store/flightLog";
+import { DIM, FONT, GOOD as ACCENT, INK } from "../ui/theme";
 
 export class MenuScene extends Phaser.Scene {
   private rows: Phaser.GameObjects.Container[] = [];
@@ -72,7 +71,16 @@ export class MenuScene extends Phaser.Scene {
         color: DIM,
       });
 
-      container.add([marker, title, site, stats]);
+      // Your standing on this mission, from the flight log. Drawn from the
+      // stored record rather than a separate progress blob, so it can never
+      // disagree with the run it came from.
+      const best = this.add.text(560, 8, this.bestLine(mission), {
+        fontFamily: FONT,
+        fontSize: "13px",
+        color: DIM,
+      });
+
+      container.add([marker, title, site, stats, best]);
       container.setSize(640, rowHeight);
       container.setInteractive(
         new Phaser.Geom.Rectangle(0, 0, 640, rowHeight),
@@ -92,17 +100,19 @@ export class MenuScene extends Phaser.Scene {
       lineSpacing: 5,
     });
 
-    this.add.text(48, height - 48, "ARROWS select   ENTER fly   ·   in flight: W/S throttle, A/D rotate, R restart", {
-      fontFamily: FONT,
-      fontSize: "12px",
-      color: DIM,
-    });
+    this.add.text(
+      48,
+      height - 48,
+      `ARROWS select   ENTER briefing   L flight log (${listRuns().length})   ·   in flight: W/S throttle, A/D rotate, R restart`,
+      { fontFamily: FONT, fontSize: "12px", color: DIM }
+    );
 
     const keyboard = this.input.keyboard!;
     keyboard.on("keydown-DOWN", () => this.select(this.selected + 1));
     keyboard.on("keydown-UP", () => this.select(this.selected - 1));
     keyboard.on("keydown-ENTER", () => this.launch());
     keyboard.on("keydown-SPACE", () => this.launch());
+    keyboard.on("keydown-L", () => this.scene.start("Log"));
 
     this.select(0);
   }
@@ -132,7 +142,34 @@ export class MenuScene extends Phaser.Scene {
     this.briefText.setText(MISSIONS[this.selected]!.brief);
   }
 
+  /**
+   * Your best result on a mission, as stars plus the score.
+   *
+   * Stars need par, and par needs the solver — which costs a full simulated
+   * descent. The menu will not pay that for six missions before it can draw,
+   * so a mission that has not been solved yet shows the score alone and the
+   * stars appear once the briefing has been opened.
+   */
+  private bestLine(mission: Mission): string {
+    const best = bestRunFor(mission.id);
+    if (!best) return "not flown";
+    if (!isSolved(mission)) return `best ${best.outcome.score}`;
+
+    const stars = rateRun(
+      parFor(mission),
+      {
+        grade: best.outcome.grade,
+        propellantRemaining_kg: best.outcome.propellantRemaining_kg,
+        time_s: best.outcome.time_s,
+        missDistance_m: best.outcome.missDistance_m,
+        verticalSpeed_ms: best.outcome.verticalSpeed_ms,
+      },
+      mission.vehicle.gear
+    ).stars;
+    return `${starGlyphs(stars)}  best ${best.outcome.score}`;
+  }
+
   private launch(): void {
-    this.scene.start("Flight", { missionId: MISSIONS[this.selected]!.id });
+    this.scene.start("Brief", { missionId: MISSIONS[this.selected]!.id });
   }
 }

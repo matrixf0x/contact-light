@@ -8,7 +8,12 @@
 import { getBody } from "@engine/bodies/catalog";
 import type { CelestialBody } from "@engine/bodies/types";
 import { getVehicle, type Vehicle } from "@engine/sim/vehicles";
-import { generateProfile, findFlattestPad, type TerrainProfile } from "@engine/terrain/profile";
+import {
+  elevationAt,
+  findFlattestPad,
+  generateProfile,
+  type TerrainProfile,
+} from "@engine/terrain/profile";
 
 export interface Mission {
   readonly id: string;
@@ -60,27 +65,27 @@ const SPECS: readonly MissionSpec[] = [
     site: "Shackleton crater rim",
     bodyId: "luna",
     vehicleId: "vikram",
-    relief_m: 260,
+    relief_m: 150,
     roughness: 0.58,
-    startAltitude_m: 380,
-    startVelocityX_ms: 9,
-    startVelocityY_ms: -14,
+    startAltitude_m: 340,
+    startVelocityX_ms: 6,
+    startVelocityY_ms: -7,
     brief:
-      "The lunar south pole. The sun sits on the horizon and the crater rim throws shadows for kilometres. Vikram's gear will not forgive more than 2 m/s.",
+      "The lunar south pole. Vikram weighs 2.8 kN here and pushes 3.2 — barely more than its own weight, so it brakes at a fifth of a metre per second squared. Arrive slowly or do not arrive.",
   },
   {
     id: "mars-jezero",
     name: "Thin Comfort",
     site: "Jezero delta",
     bodyId: "mars",
-    vehicleId: "apollo-lm",
+    vehicleId: "phoenix",
     relief_m: 180,
     roughness: 0.5,
     startAltitude_m: 420,
     startVelocityX_ms: -11,
     startVelocityY_ms: -20,
     brief:
-      "Six millibars of carbon dioxide: enough atmosphere to shove you around, nowhere near enough to slow you down. Twice Luna's gravity.",
+      "Six millibars of carbon dioxide: enough atmosphere to shove you around, nowhere near enough to slow you down. Phoenix flies this because nothing bigger can — an Apollo LM's engine cannot lift an Apollo LM at 3.72 m/s².",
   },
   {
     id: "titan-shore",
@@ -151,6 +156,18 @@ function build(spec: MissionSpec): Mission {
     SAMPLE_COUNT * SAMPLE_SPACING_M * 0.65
   );
 
+  const startX = pad.centerX_m - 160;
+  // `startAltitude_m` in a spec means "above the landing site", which is the
+  // only reading a pilot cares about. The simulation measures clearance above
+  // whatever ground is directly beneath, so when the start point sits in a
+  // valley below the pad the difference has to be added back — otherwise the
+  // lander is handed a descent that ends below the target and flies into the
+  // rising slope. The solver caught exactly that on the Shackleton rim.
+  const startClearance_m = Math.max(
+    60,
+    spec.startAltitude_m + elevationAt(terrain, pad.centerX_m) - elevationAt(terrain, startX)
+  );
+
   return {
     id: spec.id,
     name: spec.name,
@@ -158,10 +175,10 @@ function build(spec: MissionSpec): Mission {
     body: getBody(spec.bodyId),
     vehicle,
     terrain,
-    startAltitude_m: spec.startAltitude_m,
+    startAltitude_m: startClearance_m,
     startVelocityX_ms: spec.startVelocityX_ms,
     startVelocityY_ms: spec.startVelocityY_ms,
-    startDownrange_m: pad.centerX_m - 160,
+    startDownrange_m: startX,
     targetX_m: pad.centerX_m,
     brief: spec.brief,
   };

@@ -12,8 +12,11 @@
 import Phaser from "phaser";
 
 import { MenuScene } from "./scenes/MenuScene";
+import { BriefScene } from "./scenes/BriefScene";
 import { FlightScene } from "./scenes/FlightScene";
 import { ResultScene } from "./scenes/ResultScene";
+import { DebriefScene } from "./scenes/DebriefScene";
+import { LogScene } from "./scenes/LogScene";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -27,7 +30,9 @@ const config: Phaser.Types.Core.GameConfig = {
   },
   // No Phaser physics: the flight model is our own deterministic sim running
   // on planck. Phaser draws, listens and sequences scenes. Nothing more.
-  scene: [MenuScene, FlightScene, ResultScene],
+  // Menu -> Brief -> Flight -> Result -> Debrief, with the flight Log reachable
+  // from the menu and the debrief reachable from either end of it.
+  scene: [MenuScene, BriefScene, FlightScene, ResultScene, DebriefScene, LogScene],
   render: {
     antialias: true,
     roundPixels: false,

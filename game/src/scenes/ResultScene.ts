@@ -5,30 +5,29 @@
  * you passed. A player who crashes should be able to see immediately which
  * number killed them, and by how much — that is the difference between "this
  * game is unfair" and "one more go".
+ *
+ * Everything here reads from the stored `FlightRecord`, not from a live
+ * simulation object, so the screen shows exactly what was written to the
+ * flight log. The fuel term is scored against the solver's par for this
+ * mission rather than a constant, so a Titan landing and a Luna landing are
+ * each measured against their own optimum.
  */
 import Phaser from "phaser";
 
-import { scoreLanding } from "@engine/mission/landing";
-import type { FlightState } from "@engine/sim/flight";
+import { rateRun, starGlyphs } from "@engine/mission/rating";
+import type { FlightRecord } from "@engine/replay/types";
 import { getMission, type Mission } from "../data/missions";
-
-const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
-const INK = "#e8eef8";
-const DIM = "#7f8b9e";
-const GOOD = "#5fe0a8";
-const WARN = "#ffc94a";
-const BAD = "#ff6b5e";
+import { getSolution, parFor } from "../data/solutions";
+import { runsForMission } from "../store/flightLog";
+import { BAD, clock, DIM, FONT, GOOD, INK, limitColor, WARN } from "../ui/theme";
 
 interface ResultData {
-  missionId: string;
-  state: FlightState;
-  missDistance_m: number;
-  propellantUsed_kg: number;
-  journalLength: number;
+  readonly missionId: string;
+  readonly record: FlightRecord;
 }
 
 export class ResultScene extends Phaser.Scene {
-  private data!: ResultData;
+  private result!: ResultData;
   private mission!: Mission;
 
   constructor() {
@@ -36,18 +35,30 @@ export class ResultScene extends Phaser.Scene {
   }
 
   init(data: ResultData): void {
-    this.data = data;
+    this.result = data;
     this.mission = getMission(data.missionId);
   }
 
   create(): void {
-    const { state, missDistance_m, propellantUsed_kg } = this.data;
+    const record = this.result.record;
+    const outcome = record.outcome;
     const gear = this.mission.vehicle.gear;
-    const touchdown = state.touchdown;
-    const landing = state.landing;
+    const solution = getSolution(this.mission);
 
-    const crashed = state.status === "crashed";
-    const hard = landing?.grade === "hard";
+    const crashed = outcome.grade === "crash" || outcome.grade === "none";
+    const hard = outcome.grade === "hard";
+
+    const rating = rateRun(
+      parFor(this.mission),
+      {
+        grade: outcome.grade,
+        propellantRemaining_kg: outcome.propellantRemaining_kg,
+        time_s: outcome.time_s,
+        missDistance_m: outcome.missDistance_m,
+        verticalSpeed_ms: outcome.verticalSpeed_ms,
+      },
+      gear
+    );
 
     const headline = crashed ? "VEHICLE LOST" : hard ? "HARD LANDING" : "CONTACT LIGHT";
     const headlineColor = crashed ? BAD : hard ? WARN : GOOD;
@@ -62,6 +73,12 @@ export class ResultScene extends Phaser.Scene {
       color: DIM,
     });
 
+    this.add.text(340, 62, `${starGlyphs(rating.stars)}  ${rating.label}`, {
+      fontFamily: FONT,
+      fontSize: "20px",
+      color: headlineColor,
+    });
+
     let y = 160;
     const line = (label: string, value: string, color = INK): void => {
       this.add.text(48, y, label, { fontFamily: FONT, fontSize: "12px", color: DIM });
@@ -69,82 +86,97 @@ export class ResultScene extends Phaser.Scene {
       y += 34;
     };
 
-    if (touchdown) {
+    if (outcome.grade !== "none") {
       line(
         "TOUCHDOWN VERTICAL",
-        `${touchdown.verticalSpeed_ms.toFixed(2)} m/s    limit ${gear.maxVerticalSpeed_ms}`,
-        within(touchdown.verticalSpeed_ms, gear.maxVerticalSpeed_ms)
+        `${outcome.verticalSpeed_ms.toFixed(2)} m/s    limit ${gear.maxVerticalSpeed_ms}`,
+        limitColor(outcome.verticalSpeed_ms, gear.maxVerticalSpeed_ms)
       );
       line(
         "TOUCHDOWN LATERAL",
-        `${touchdown.horizontalSpeed_ms.toFixed(2)} m/s    limit ${gear.maxHorizontalSpeed_ms}`,
-        within(touchdown.horizontalSpeed_ms, gear.maxHorizontalSpeed_ms)
+        `${outcome.horizontalSpeed_ms.toFixed(2)} m/s    limit ${gear.maxHorizontalSpeed_ms}`,
+        limitColor(outcome.horizontalSpeed_ms, gear.maxHorizontalSpeed_ms)
       );
-      const relativeTilt = Math.abs(touchdown.tilt_rad - touchdown.slope_rad);
       line(
         "TILT vs SLOPE",
-        `${degrees(relativeTilt)}°    limit ${degrees(gear.maxTilt_rad)}°`,
-        within(relativeTilt, gear.maxTilt_rad)
+        `${degrees(outcome.tiltError_rad)}°    limit ${degrees(gear.maxTilt_rad)}°`,
+        limitColor(outcome.tiltError_rad, gear.maxTilt_rad)
       );
-      line("GROUND SLOPE", `${degrees(Math.abs(touchdown.slope_rad))}°`, INK);
     } else {
       line("OUTCOME", "did not reach the surface", WARN);
     }
 
-    line("DESCENT TIME", `${state.time_s.toFixed(1)} s`);
-    line("PROPELLANT USED", `${propellantUsed_kg.toFixed(0)} kg of ${this.mission.vehicle.propellantMass_kg}`);
-    line("PROPELLANT LEFT", `${state.propellant_kg.toFixed(0)} kg`, state.propellant_kg > 0 ? INK : BAD);
-    line("RANGE FROM PAD", `${missDistance_m.toFixed(1)} m`, missDistance_m < gear.span_m ? GOOD : INK);
+    line("DESCENT TIME", `${clock(outcome.time_s)}    par ${clock(solution.parTime_s)}`);
+    line(
+      "PROPELLANT USED",
+      `${outcome.propellantUsed_kg.toFixed(0)} kg of ${this.mission.vehicle.propellantMass_kg}`
+    );
+    line(
+      "PROPELLANT LEFT",
+      `${outcome.propellantRemaining_kg.toFixed(0)} kg    par ${solution.parPropellantRemaining_kg.toFixed(0)} kg`,
+      rating.fuelRatio >= 0.8 ? GOOD : outcome.propellantRemaining_kg > 0 ? INK : BAD
+    );
+    line(
+      "RANGE FROM PAD",
+      `${outcome.missDistance_m.toFixed(1)} m`,
+      outcome.missDistance_m < gear.span_m ? GOOD : INK
+    );
 
-    if (touchdown && landing) {
-      const score = scoreLanding(
-        landing,
-        touchdown,
-        gear,
-        state.propellant_kg,
-        this.mission.vehicle.propellantMass_kg * 0.55,
-        missDistance_m
-      );
-      y += 12;
-      this.add.text(48, y, "SCORE", { fontFamily: FONT, fontSize: "12px", color: DIM });
-      this.add.text(260, y - 8, `${score}`, {
-        fontFamily: FONT,
-        fontSize: "28px",
-        color: headlineColor,
-      });
-      y += 46;
-    }
-
-    if (landing && landing.failures.length > 0) {
-      y += 8;
-      for (const failure of landing.failures) {
-        this.add.text(48, y, `— ${failure}`, {
-          fontFamily: FONT,
-          fontSize: "12px",
-          color: BAD,
-        });
-        y += 20;
-      }
-    }
-
-    this.add.text(48, this.scale.height - 56, "R  fly again          ESC  mission select", {
+    y += 12;
+    this.add.text(48, y, "SCORE", { fontFamily: FONT, fontSize: "12px", color: DIM });
+    this.add.text(260, y - 8, `${outcome.score}`, {
+      fontFamily: FONT,
+      fontSize: "28px",
+      color: headlineColor,
+    });
+    this.add.text(360, y + 2, `par ${solution.parScore}`, {
       fontFamily: FONT,
       fontSize: "13px",
       color: DIM,
     });
+    y += 50;
+
+    // What is standing between this run and the next star, in the units the
+    // pilot was reading during the descent.
+    for (const note of rating.notes) {
+      this.add.text(48, y, note, {
+        fontFamily: FONT,
+        fontSize: "12px",
+        color: rating.stars === 3 ? GOOD : DIM,
+        wordWrap: { width: Math.min(760, this.scale.width - 96) },
+        lineSpacing: 3,
+      });
+      y += note.length > 84 ? 34 : 20;
+    }
+
+    const flights = runsForMission(this.mission.id).length;
+    this.add.text(
+      48,
+      this.scale.height - 78,
+      `Run stored. ${flights} flight${flights === 1 ? "" : "s"} recorded on this mission — every one replayable.`,
+      { fontFamily: FONT, fontSize: "12px", color: DIM }
+    );
+
+    this.add.text(
+      48,
+      this.scale.height - 48,
+      "R  fly again          V  review the descent          ESC  mission select",
+      { fontFamily: FONT, fontSize: "13px", color: DIM }
+    );
 
     const keyboard = this.input.keyboard!;
     keyboard.on("keydown-R", () => this.scene.start("Flight", { missionId: this.mission.id }));
-    keyboard.on("keydown-ESC", () => this.scene.start("Menu"));
     keyboard.on("keydown-ENTER", () => this.scene.start("Flight", { missionId: this.mission.id }));
+    keyboard.on("keydown-V", () =>
+      this.scene.start("Debrief", { record: this.result.record, returnTo: "Result" })
+    );
+    keyboard.on("keydown-ESC", () => this.scene.start("Menu"));
   }
-}
 
-function within(value: number, limit: number): string {
-  const ratio = Math.abs(value) / limit;
-  if (ratio > 1) return BAD;
-  if (ratio > 0.7) return WARN;
-  return GOOD;
+  shutdown(): void {
+    const keyboard = this.input.keyboard;
+    for (const key of ["R", "ENTER", "V", "ESC"]) keyboard?.off(`keydown-${key}`);
+  }
 }
 
 function degrees(radians: number): string {

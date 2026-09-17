@@ -12,7 +12,7 @@
  * conditioned on a measured roughness value, so swapping in the real profile
  * later changes the numbers without changing any code.
  */
-import { sin } from "../sim/physics";
+import { atan2, sin } from "../sim/physics";
 
 export interface TerrainProfile {
   /** Stable id, e.g. "luna-tranquillitatis". */
@@ -76,8 +76,10 @@ export function slopeAt(profile: TerrainProfile, x_m: number): number {
   const left = elevationAt(profile, x_m - spacing * 0.5);
   const right = elevationAt(profile, x_m + spacing * 0.5);
   // atan is unnecessary for small slopes and this feeds a comparison, but the
-  // exact angle matters on a 20° crater wall, so use the real thing.
-  return Math.atan2(right - left, spacing);
+  // exact angle matters on a 20° crater wall, so use the real thing — from the
+  // deterministic kernel, because this value grades every touchdown and the
+  // host libm's atan2 differs in the last bits between ARM64 and x86-64.
+  return atan2(right - left, spacing);
 }
 
 /**
