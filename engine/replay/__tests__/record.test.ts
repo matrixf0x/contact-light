@@ -8,11 +8,17 @@
 import { getBody } from "../../bodies/catalog";
 import { solveDescent } from "../../autopilot/solver";
 import { flatProfile } from "../../terrain/profile";
-import { type FlightConfig } from "../../sim/flight";
+import { Flight, type FlightConfig, type FlightInput } from "../../sim/flight";
 import { APOLLO_LM, SURVEYOR, VIKRAM } from "../../sim/vehicles";
 import { decodeJournal, encodeJournal } from "../journal";
 import { formatHash, hashFloat, hashString, HASH_SEED } from "../hash";
-import { RECORD_VERSION, recordRun, replayFlight, verifyRecord } from "../record";
+import {
+  MAX_FLIGHT_TICKS,
+  RECORD_VERSION,
+  recordRun,
+  replayFlight,
+  verifyRecord,
+} from "../record";
 
 const TERRAIN = flatProfile("test-plain", "luna", 400, 6);
 
@@ -33,6 +39,27 @@ function config(overrides: Partial<FlightConfig> = {}): FlightConfig {
 }
 
 const IDENTITY = { missionId: "test-mission", recordedAt_ms: 1_789_000_000_000 };
+
+/**
+ * A journal of `ticks` commands that keeps the vehicle off the ground.
+ *
+ * Bang-bang against the vertical rate: full thrust while sinking, nothing
+ * while rising. It is not a landing, and that is the point — it is the shape
+ * of every flight that does not end by itself, which is what the recorder's
+ * tick budget exists for.
+ */
+function hoverJournal(ticks: number): FlightInput[] {
+  const flight = new Flight(config());
+  const journal: FlightInput[] = [];
+  for (let i = 0; i < ticks; i++) {
+    const state = flight.getState();
+    if (state.status !== "flying") break;
+    const input: FlightInput = { throttle: state.velocityY_ms < 0 ? 1 : 0, rotate: 0 };
+    journal.push(input);
+    flight.step(input);
+  }
+  return journal;
+}
 
 describe("hash", () => {
   it("separates values that differ only in their last bit", () => {
@@ -82,6 +109,39 @@ describe("recordRun", () => {
     const b = recordRun(IDENTITY, config(), solution.journal, 100);
     expect(b.finalHash).toBe(a.finalHash);
   });
+
+  it("records a flight that ended in the air at its own length", () => {
+    // What a contingency abort looks like to the recorder: the pilot stopped
+    // flying while the vehicle was still climbing. Without the cap the replay
+    // runs out of journal, coasts the lander back down and stores a crash that
+    // was never flown — so the cap is what makes the record the flight.
+    const climb = hoverJournal(600);
+    const record = recordRun(IDENTITY, config(), climb, 100, climb.length);
+
+    expect(record.ticks).toBe(climb.length);
+    expect(record.outcome.status).toBe("flying");
+    expect(record.outcome.grade).toBe("none");
+    expect(verifyRecord(config(), record).ok).toBe(true);
+
+    // And the uncapped recording of the same journal is a different flight —
+    // which is the regression this guards.
+    const coasted = recordRun(IDENTITY, config(), climb, 100);
+    expect(coasted.ticks).toBeGreaterThan(record.ticks);
+    expect(coasted.outcome.status).toBe("crashed");
+  });
+
+  it("never lets a caller's cap widen the recorder's budget", () => {
+    // The shell hands over its own journal length, and a pilot who nurses the
+    // throttle never reaches the ground: unclamped, the stored journal would
+    // grow for as long as the tank lasted.
+    const long = hoverJournal(MAX_FLIGHT_TICKS + 600);
+    expect(long.length).toBeGreaterThan(MAX_FLIGHT_TICKS);
+
+    const record = recordRun(IDENTITY, config(), long, 100, long.length);
+
+    expect(record.ticks).toBe(MAX_FLIGHT_TICKS);
+    expect(decodeJournal(record.journal)).toHaveLength(MAX_FLIGHT_TICKS);
+  });
 });
 
 describe("verifyRecord", () => {
@@ -128,6 +188,23 @@ describe("verifyRecord", () => {
     const result = verifyRecord(config(), { ...record, ticks: record.ticks + 1 });
     expect(result.ok).toBe(false);
     expect(result.reason).toContain("ticks");
+  });
+
+  it("rejects a journal longer than any flight the recorder would write", () => {
+    // A record out of storage claiming more ticks than the budget cannot have
+    // come from `recordRun`. Verification stops at the budget and the count
+    // check fails it, rather than re-simulating whatever length it was handed.
+    const inputs = hoverJournal(MAX_FLIGHT_TICKS + 600);
+    const overlong = {
+      ...record,
+      ticks: inputs.length,
+      journal: encodeJournal(inputs),
+    };
+
+    const result = verifyRecord(config(), overlong);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain(`replayed ${MAX_FLIGHT_TICKS} ticks`);
   });
 });
 

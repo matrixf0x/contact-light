@@ -137,6 +137,13 @@ export interface RecordIdentity {
  * stops the moment the vehicle is safe — because without it the recorder would
  * fly the journal, run out of inputs, coast the vehicle back down and store a
  * crash the pilot never flew.
+ *
+ * It only ever *narrows* the budget. A shell that hands over its own journal
+ * length does not know how long that journal is: a pilot who nurses the
+ * throttle never reaches the ground, and the flight would keep going — and the
+ * stored journal keep growing — for as long as the tank lasted. The 180 s
+ * ceiling stays the recorder's, exactly as it was before a caller could ask
+ * for fewer ticks.
  */
 export function recordRun(
   identity: RecordIdentity,
@@ -145,7 +152,7 @@ export function recordRun(
   parPropellantRemaining_kg: number,
   maxTicks = MAX_FLIGHT_TICKS
 ): FlightRecord {
-  const replay = replayFlight(config, inputs, maxTicks);
+  const replay = replayFlight(config, inputs, Math.min(maxTicks, MAX_FLIGHT_TICKS));
 
   // Only the ticks that were actually simulated go in the journal. Inputs past
   // touchdown are noise the shell kept feeding while the scene wound down, and
@@ -213,7 +220,17 @@ export function verifyRecord(
   // past its last command, and the extra ticks would fail the count check
   // below on a journal that is perfectly good. A journal shorter than the
   // claimed tick count still fails it, which is the case that matters.
-  const replay = replayFlight({ ...config, seed: record.seed }, inputs, inputs.length);
+  //
+  // Still bounded by the recorder's budget: `record` came out of storage, and
+  // a journal longer than any flight the recorder would write is not evidence
+  // to re-simulate, it is a way to make the log screen sit on a replay loop.
+  // Replaying the budget and failing the count check below is the right answer
+  // to one, because `recordRun` cannot have produced it.
+  const replay = replayFlight(
+    { ...config, seed: record.seed },
+    inputs,
+    Math.min(inputs.length, MAX_FLIGHT_TICKS)
+  );
   const actualHash = formatHash(replay.hash);
 
   if (replay.ticks !== record.ticks) {
