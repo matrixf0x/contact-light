@@ -185,5 +185,6 @@ export function boardLine(met: number, saved: number, total: number): string {
  * screen that also decides what the numbers mean cannot be tested.
  */
 export function casebookHeader(met: number, saved: number, total: number): string {
-  return `THE CASEBOOK  ·  ${met} OF ${total} LANDED  ·  ${saved} VEHICLES SAVED`;
+  const vehicles = saved === 1 ? "VEHICLE" : "VEHICLES";
+  return `THE CASEBOOK  ·  ${met} OF ${total} LANDED  ·  ${saved} ${vehicles} SAVED`;
 }

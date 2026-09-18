@@ -184,6 +184,12 @@ export function recordRun(
  *
  * The score is only checked when the caller supplies par, because the score is
  * the one field that is not derivable from the journal alone.
+ *
+ * `claimed` is typed as a `RunOutcome` and is not one: it came out of
+ * localStorage, or off the wire from a client. A field that is a string, or
+ * missing altogether, is a disagreement like any other and has to be
+ * *reported* — this is the function that judges hostile input, so it must not
+ * be the one that throws on it.
  */
 function outcomeDisagreement(
   claimed: RunOutcome,
@@ -207,15 +213,29 @@ function outcomeDisagreement(
     ["tilt at contact", claimed.tiltError_rad, actual.tiltError_rad, 4],
   ];
   for (const [label, want, got, digits] of numbers) {
-    if (!Object.is(want, got)) {
-      return `record says ${label} ${want.toFixed(digits)}, the journal gives ${got.toFixed(digits)}`;
+    if (typeof want !== "number" || !Object.is(want, got)) {
+      return `record says ${label} ${figure(want, digits)}, the journal gives ${got.toFixed(
+        digits
+      )}`;
     }
   }
 
   if (checkScore && claimed.score !== actual.score) {
-    return `record claims ${claimed.score} points, the journal scores ${actual.score}`;
+    return `record claims ${figure(claimed.score, 0)} points, the journal scores ${actual.score}`;
   }
   return null;
+}
+
+/**
+ * A stored number as a failure message should show it.
+ *
+ * Anything that is not a finite number is printed as it stands rather than
+ * sent through `toFixed`, which throws on a string and on `undefined` — both
+ * of which a hand-edited record carries, and neither of which may be allowed
+ * to take down the screen that is trying to say the record is bad.
+ */
+function figure(value: number, digits: number): string {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : String(value);
 }
 
 /**

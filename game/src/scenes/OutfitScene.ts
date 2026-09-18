@@ -35,6 +35,7 @@ import {
   verdictColor,
   verdictLabel,
 } from "../ui/atlasFormat";
+import { bestPairingIndex, unrefusedPairingIndex } from "../ui/roster";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
@@ -149,19 +150,26 @@ export class OutfitScene extends Phaser.Scene {
     this.select(this.bestIndex());
   }
 
-  /** Index of the lowest-challenge pairing that is not impossible. */
+  /**
+   * The pairing to open on. See ../ui/roster for the rule.
+   *
+   * The lowest analytic challenge, except that a pairing this site has already
+   * refused is not recommended a second time.
+   */
   private bestIndex(): number {
-    let best = 0;
-    let lowest = Infinity;
-    for (let i = 0; i < this.suitability.length; i++) {
-      const entry = this.suitability[i] as VehicleSuitability;
-      if (entry.verdict === "impossible") continue;
-      if (entry.challenge < lowest) {
-        lowest = entry.challenge;
-        best = i;
-      }
-    }
-    return best;
+    return bestPairingIndex(this.suitability, (vehicleId) => this.isRefused(vehicleId));
+  }
+
+  /**
+   * True when the solver has already been asked about this pairing and said no.
+   *
+   * Read from the engine's certificate cache and never computed here: a
+   * certificate is a full simulated descent, and `isCertificationCached` is
+   * what makes this a map lookup rather than thirteen of them.
+   */
+  private isRefused(vehicleId: string): boolean {
+    const ref: ExpeditionRef = { bodyId: this.bodyId, vehicleId, seed: this.seed };
+    return isCertificationCached(ref) && !certifyExpedition(ref).feasible;
   }
 
   private panelX(): number {
@@ -371,14 +379,31 @@ export class OutfitScene extends Phaser.Scene {
   private finishCertification(ref: ExpeditionRef): void {
     const solution = certifyExpedition(ref);
     if (!solution.feasible) {
+      // The refusal is now cached, so the recommendation moves off this
+      // pairing: name where it went rather than leaving the player to try the
+      // roster one row at a time. On worlds where the lowest-challenge pairing
+      // is one the solver cannot fly — Mercury is the one in the catalogue —
+      // this is the difference between a dead keypress and a next step.
       this.status
         .setText(
-          `NOT CERTIFIED — the autopilot could not land it: ${solution.failure}. Re-roll the site (R) or pick another spacecraft.`
+          `NOT CERTIFIED — the autopilot could not land it: ${solution.failure}. ${this.alternative()}`
         )
         .setColor(BAD);
       return;
     }
     this.scene.start("Brief", { missionId: expeditionIdFor(ref), returnTo: "Outfit" });
+  }
+
+  /** What to try after a refusal, in one clause. */
+  private alternative(): string {
+    const index = unrefusedPairingIndex(this.suitability, (vehicleId) =>
+      this.isRefused(vehicleId)
+    );
+    const next = index === null ? undefined : (this.suitability[index] as VehicleSuitability);
+    if (!next) {
+      return "Re-roll the site (R) — every spacecraft this world admits has now been refused on this ground.";
+    }
+    return `Re-roll the site (R), or try ${getVehicle(next.vehicleId).name}, which this site has not refused.`;
   }
 
   private text(

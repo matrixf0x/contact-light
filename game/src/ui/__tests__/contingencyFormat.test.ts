@@ -220,6 +220,12 @@ describe("casebookHeader", () => {
   it("shows the landings and the saves as separate counts", () => {
     expect(casebookHeader(0, 3, 8)).toBe("THE CASEBOOK  ·  0 OF 8 LANDED  ·  3 VEHICLES SAVED");
   });
+
+  it("says one vehicle, not one vehicles", () => {
+    // The first abort a pilot ever flies is the most likely state this header
+    // is ever read in, and it was the one it got wrong.
+    expect(casebookHeader(0, 1, 8)).toBe("THE CASEBOOK  ·  0 OF 8 LANDED  ·  1 VEHICLE SAVED");
+  });
 });
 
 describe("the whole formatter surface", () => {

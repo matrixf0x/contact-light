@@ -19,11 +19,26 @@ import { flightConfigFor } from "../data/flightConfig";
 import { getMission } from "../data/missions";
 import { parFor } from "../data/solutions";
 import { isReplayable, listRuns, removeRun } from "../store/flightLog";
+import { rowsThatFit } from "../ui/layout";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, shortDate, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
 const ROW_HEIGHT = 44;
+/** Most rows the list will ever show, however tall the window is. */
 const MAX_VISIBLE_ROWS = 12;
+/** First row's y. The rows are laid out from here down. */
+const LIST_TOP = 140;
+
+/**
+ * Space at the bottom the list may not use.
+ *
+ * The detail paragraph for the selected run is pinned 150 px above the bottom
+ * of the viewport, with the verification line and the key legend under it. A
+ * fixed twelve rows from y 140 reach y 641, so on any window shorter than
+ * about 790 px — which is every browser window on a 768-tall screen — the last
+ * rows were drawn straight through the description of the run they name.
+ */
+const LIST_FOOTER_GUARD = 162;
 
 export class LogScene extends Phaser.Scene {
   private records: FlightRecord[] = [];
@@ -94,16 +109,27 @@ export class LogScene extends Phaser.Scene {
     if (this.records.length > 0) this.select(0);
   }
 
+  /** Rows the current window has room for, above the detail paragraph. */
+  private visibleRows(): number {
+    return rowsThatFit(
+      this.scale.height,
+      LIST_TOP,
+      ROW_HEIGHT,
+      LIST_FOOTER_GUARD,
+      MAX_VISIBLE_ROWS
+    );
+  }
+
   private buildRows(): void {
     for (const row of this.rows) row.destroy();
     for (const marker of this.markers) marker.destroy();
     this.rows = [];
     this.markers = [];
 
-    const visible = Math.min(MAX_VISIBLE_ROWS, this.records.length - this.scrollTop);
+    const visible = Math.min(this.visibleRows(), this.records.length - this.scrollTop);
     for (let i = 0; i < visible; i++) {
       const index = this.scrollTop + i;
-      const y = 140 + i * ROW_HEIGHT;
+      const y = LIST_TOP + i * ROW_HEIGHT;
 
       // Rows are rebuilt on every scroll, so they are not registered in
       // `owned` — that list is destroyed once at shutdown and would otherwise
@@ -154,9 +180,10 @@ export class LogScene extends Phaser.Scene {
     this.selected = Phaser.Math.Clamp(index, 0, this.records.length - 1);
 
     // Keep the selection inside the visible window, scrolling by one.
+    const rows = this.visibleRows();
     if (this.selected < this.scrollTop) this.scrollTop = this.selected;
-    else if (this.selected >= this.scrollTop + MAX_VISIBLE_ROWS) {
-      this.scrollTop = this.selected - MAX_VISIBLE_ROWS + 1;
+    else if (this.selected >= this.scrollTop + rows) {
+      this.scrollTop = this.selected - rows + 1;
     }
     this.buildRows();
 

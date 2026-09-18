@@ -64,4 +64,26 @@ describe("rowsThatFit", () => {
     expect(rowsThatFit(240, 214, 38, 72, 12)).toBe(1);
     expect(rowsThatFit(0, 214, 38, 72, 12)).toBe(1);
   });
+
+  // The flight log's own geometry: twelve 44 px rows from y 140, with the
+  // selected run's description pinned 150 px above the bottom of the window.
+  // A fixed twelve reach y 668, so anything shorter than about 790 px drew the
+  // last rows through the paragraph describing the run they name.
+  describe("the flight log list", () => {
+    const LOG_TOP = 140;
+    const LOG_ROW = 44;
+    const LOG_GUARD = 162;
+
+    it("shows the full twelve on a tall window", () => {
+      expect(rowsThatFit(900, LOG_TOP, LOG_ROW, LOG_GUARD, 12)).toBe(12);
+    });
+
+    it("drops rows rather than drawing them over the detail paragraph", () => {
+      for (const height of [768, 700, 640]) {
+        const rows = rowsThatFit(height, LOG_TOP, LOG_ROW, LOG_GUARD, 12);
+        expect(rows).toBeLessThan(12);
+        expect(LOG_TOP + rows * LOG_ROW).toBeLessThanOrEqual(height - LOG_GUARD);
+      }
+    });
+  });
 });

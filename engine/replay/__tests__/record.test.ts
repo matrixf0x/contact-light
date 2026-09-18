@@ -257,6 +257,42 @@ describe("verifyRecord", () => {
   it("still passes an untouched record when par is supplied", () => {
     expect(verifyRecord(config(), record, solution.parPropellantRemaining_kg).ok).toBe(true);
   });
+
+  it("reports a stored outcome whose numbers are not numbers, rather than throwing", () => {
+    // `record.outcome` is typed but not trusted: it is parsed out of
+    // localStorage, and the flight log's own validator only checks that it is
+    // an object. A field hand-edited into a string used to reach `toFixed` and
+    // take the screen down — from inside the function whose whole job is to
+    // report that the record is bad.
+    const forged = {
+      ...record,
+      outcome: { ...record.outcome, verticalSpeed_ms: "0.01" as unknown as number },
+    };
+
+    const result = verifyRecord(config(), forged);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("touchdown rate 0.01");
+  });
+
+  it("reports a stored outcome with a field missing altogether", () => {
+    const { time_s: _dropped, ...rest } = record.outcome;
+    const forged = { ...record, outcome: rest as typeof record.outcome };
+
+    const result = verifyRecord(config(), forged);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("mission time undefined");
+  });
+
+  it("reports a stored outcome carrying NaN", () => {
+    const forged = { ...record, outcome: { ...record.outcome, missDistance_m: NaN } };
+
+    const result = verifyRecord(config(), forged);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("range from the pad NaN");
+  });
 });
 
 describe("replayFlight", () => {
