@@ -206,6 +206,57 @@ describe("verifyRecord", () => {
     expect(result.ok).toBe(false);
     expect(result.reason).toContain(`replayed ${MAX_FLIGHT_TICKS} ticks`);
   });
+
+  it("rejects a hand-edited outcome on a journal that replays perfectly", () => {
+    // The whole point of verification: the journal here is untouched and
+    // re-simulates to the recorded hash, but the stored landing has been
+    // sweetened. Checking the hash alone passed this, and every screen reads
+    // its numbers off `outcome`.
+    const forged = {
+      ...record,
+      outcome: { ...record.outcome, verticalSpeed_ms: 0.01, score: 999 },
+    };
+
+    const result = verifyRecord(config(), forged);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("touchdown rate");
+    // The journal itself is fine, and the message must not say otherwise.
+    expect(result.actualHash).toBe(result.expectedHash);
+  });
+
+  it("rejects a crash re-labelled as a clean landing", () => {
+    const crashed = recordRun(
+      IDENTITY,
+      config(),
+      // Long enough that the engine-off descent reaches the ground inside the
+      // journal; a journal that runs out would fail the tick count instead.
+      new Array(3000).fill({ throttle: 0, rotate: 0 as const }),
+      solution.parPropellantRemaining_kg
+    );
+    expect(crashed.outcome.grade).toBe("crash");
+
+    const forged = { ...crashed, outcome: { ...crashed.outcome, grade: "clean" as const } };
+    const result = verifyRecord(config(), forged);
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("clean");
+  });
+
+  it("checks the score only when the caller supplies par", () => {
+    const forged = { ...record, outcome: { ...record.outcome, score: record.outcome.score + 50 } };
+
+    // No par: the score is not derivable from the journal, so it is not judged.
+    expect(verifyRecord(config(), forged).ok).toBe(true);
+
+    const judged = verifyRecord(config(), forged, solution.parPropellantRemaining_kg);
+    expect(judged.ok).toBe(false);
+    expect(judged.reason).toContain("points");
+  });
+
+  it("still passes an untouched record when par is supplied", () => {
+    expect(verifyRecord(config(), record, solution.parPropellantRemaining_kg).ok).toBe(true);
+  });
 });
 
 describe("replayFlight", () => {

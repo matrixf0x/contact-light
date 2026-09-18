@@ -26,6 +26,7 @@ import { getMission, type Mission } from "../data/missions";
 import { getGhostSeries, getSolution, parFor } from "../data/solutions";
 import { ReplayStage } from "../render/ReplayStage";
 import { TelemetryChart } from "../render/TelemetryChart";
+import { backTarget, type BackTarget } from "../ui/navigation";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
@@ -34,6 +35,15 @@ export interface DebriefData {
   readonly record: FlightRecord;
   /** Where ESC should go back to. */
   readonly returnTo: "Result" | "Log" | "Contingency";
+  /**
+   * The screen the whole chain started from. See ../ui/navigation.
+   *
+   * Only the result screen needs it — it is the one back target that has to be
+   * rebuilt with a payload, and it carries its own way out. It is also what
+   * "fly it again" hands the new flight, so the second run remembers the
+   * entrance the first one came through.
+   */
+  readonly resumeTo?: string;
 }
 
 /** Ticks the scrubber moves per keypress, and per second when playing. */
@@ -42,6 +52,7 @@ const STEP_TICKS = TICK_HZ / 2;
 export class DebriefScene extends Phaser.Scene {
   private record!: FlightRecord;
   private returnTo!: DebriefData["returnTo"];
+  private resumeTo: BackTarget = "Menu";
   private mission!: Mission;
 
   private run!: TelemetrySeries;
@@ -68,6 +79,7 @@ export class DebriefScene extends Phaser.Scene {
   init(data: DebriefData): void {
     this.record = data.record;
     this.returnTo = data.returnTo;
+    this.resumeTo = backTarget(data.resumeTo);
     this.mission = getMission(data.record.missionId);
     this.playhead = 0;
     this.playing = true;
@@ -85,9 +97,15 @@ export class DebriefScene extends Phaser.Scene {
     const config = flightConfigFor(this.mission, this.record.seed);
 
     // Re-flying the record is also how it is verified: if the journal does not
-    // reproduce the recorded hash, the numbers on this screen are not the
-    // numbers that were flown, and the screen says so rather than pretending.
-    const verification = verifyRecord(config, this.record);
+    // reproduce the recorded hash — or if the stored result is not the one the
+    // journal produces — the numbers on this screen are not the numbers that
+    // were flown, and the screen says so rather than pretending. Par goes in
+    // so the score is checked against the replay too.
+    const verification = verifyRecord(
+      config,
+      this.record,
+      parFor(this.mission).propellantRemaining_kg
+    );
     this.verified = verification.ok;
     this.verifyReason = verification.reason;
 
@@ -154,7 +172,9 @@ export class DebriefScene extends Phaser.Scene {
     keyboard.on("keydown-G", () => {
       this.showGhost = !this.showGhost;
     });
-    keyboard.on("keydown-R", () => this.scene.start("Flight", { missionId: this.mission.id }));
+    keyboard.on("keydown-R", () =>
+      this.scene.start("Flight", { missionId: this.mission.id, returnTo: this.resumeTo })
+    );
     keyboard.on("keydown-ESC", () => this.back());
   }
 
@@ -167,7 +187,14 @@ export class DebriefScene extends Phaser.Scene {
       this.scene.start("Contingency");
       return;
     }
-    this.scene.start("Menu");
+    // Back to the result screen the review was opened from, rebuilt from the
+    // same record it is showing — not to the menu, which is where reviewing a
+    // run used to strand the player.
+    this.scene.start("Result", {
+      missionId: this.mission.id,
+      record: this.record,
+      returnTo: this.resumeTo,
+    });
   }
 
   private scrub(delta: number): void {

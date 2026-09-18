@@ -19,17 +19,28 @@ import type { FlightRecord } from "@engine/replay/types";
 import { getMission, type Mission } from "../data/missions";
 import { getSolution, parFor } from "../data/solutions";
 import { runsForMission } from "../store/flightLog";
+import { backLabel, backTarget, type BackTarget } from "../ui/navigation";
 import { BAD, clock, DIM, FONT, GOOD, INK, limitColor, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
 interface ResultData {
   readonly missionId: string;
   readonly record: FlightRecord;
+  /** The screen this descent was started from. See ../ui/navigation. */
+  readonly returnTo?: string;
 }
 
 export class ResultScene extends Phaser.Scene {
   private result!: ResultData;
   private mission!: Mission;
+  /**
+   * Where ESC goes.
+   *
+   * An expedition flown from the atlas used to land the player on mission
+   * select, which does not list it — so the way back to the world they had
+   * just flown was two more keypresses through a screen they did not ask for.
+   */
+  private returnTo: BackTarget = "Menu";
 
   constructor() {
     super({ key: "Result" });
@@ -38,6 +49,7 @@ export class ResultScene extends Phaser.Scene {
   init(data: ResultData): void {
     this.result = data;
     this.mission = getMission(data.missionId);
+    this.returnTo = backTarget(data.returnTo);
   }
 
   create(): void {
@@ -164,17 +176,25 @@ export class ResultScene extends Phaser.Scene {
     this.add.text(
       48,
       this.scale.height - 48,
-      "R  fly again          V  review the descent          ESC  mission select",
+      `R  fly again          V  review the descent          ESC  ${backLabel(this.returnTo)}`,
       { fontFamily: FONT, fontSize: "13px", color: DIM }
     );
 
     const keyboard = this.input.keyboard!;
-    keyboard.on("keydown-R", () => this.scene.start("Flight", { missionId: this.mission.id }));
-    keyboard.on("keydown-ENTER", () => this.scene.start("Flight", { missionId: this.mission.id }));
+    // Flying again keeps the entrance, or the second run would forget it.
+    const again = (): void => {
+      this.scene.start("Flight", { missionId: this.mission.id, returnTo: this.returnTo });
+    };
+    keyboard.on("keydown-R", again);
+    keyboard.on("keydown-ENTER", again);
     keyboard.on("keydown-V", () =>
-      this.scene.start("Debrief", { record: this.result.record, returnTo: "Result" })
+      this.scene.start("Debrief", {
+        record: this.result.record,
+        returnTo: "Result",
+        resumeTo: this.returnTo,
+      })
     );
-    keyboard.on("keydown-ESC", () => this.scene.start("Menu"));
+    keyboard.on("keydown-ESC", () => this.scene.start(this.returnTo));
   }
 
   shutdown(): void {

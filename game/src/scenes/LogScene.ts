@@ -211,7 +211,14 @@ export class LogScene extends Phaser.Scene {
     // simulation blocks the thread.
     this.time.delayedCall(16, () => {
       if (this.records[this.selected]?.finalHash !== record.finalHash) return;
-      const result = verifyRecord(flightConfigFor(mission, record.seed), record);
+      // Par is handed over so the *score* is verified as well as the flight:
+      // without it the check stops at the touchdown numbers, and the score is
+      // the field a forged record would be lying about.
+      const result = verifyRecord(
+        flightConfigFor(mission, record.seed),
+        record,
+        parFor(mission).propellantRemaining_kg
+      );
       this.verified.set(record.finalHash, { ok: result.ok, reason: result.reason });
       this.showVerification({ ok: result.ok, reason: result.reason });
     });
@@ -229,7 +236,7 @@ export class LogScene extends Phaser.Scene {
     const record = this.records[this.selected];
     if (!record) return;
     if (!isReplayable(record)) return;
-    this.scene.start("Debrief", { record, returnTo: "Log" });
+    this.scene.start("Debrief", { record, returnTo: "Log", resumeTo: "Log" });
   }
 
   private deleteSelected(): void {

@@ -12,6 +12,7 @@ import {
   abortColor,
   abortLine,
   boardLine,
+  casebookHeader,
   durationLine,
   faultChannel,
   faultSummary,
@@ -201,9 +202,23 @@ describe("faultSummary", () => {
 
 describe("boardLine", () => {
   it("phrases none, some and all differently", () => {
-    expect(boardLine(0, 8)).toContain("none survived");
-    expect(boardLine(3, 8)).toBe("3 of 8 anomalies survived");
-    expect(boardLine(8, 8)).toBe("all 8 anomalies survived");
+    expect(boardLine(0, 0, 8)).toContain("none survived");
+    expect(boardLine(3, 3, 8)).toBe("3 of 8 anomalies survived");
+    expect(boardLine(8, 8, 8)).toBe("all 8 anomalies survived");
+  });
+
+  it("credits an abort, which saves the vehicle without meeting the objective", () => {
+    // The bug this covers: eight flown aborts read "none survived yet" while
+    // every one of their reports said "Aborted — vehicle saved".
+    expect(boardLine(0, 8, 8)).toBe("8 of 8 vehicles saved, no landing yet");
+    expect(boardLine(0, 8, 8)).not.toContain("none survived");
+    expect(boardLine(2, 5, 8)).toBe("2 of 8 landed, 5 vehicles saved");
+  });
+});
+
+describe("casebookHeader", () => {
+  it("shows the landings and the saves as separate counts", () => {
+    expect(casebookHeader(0, 3, 8)).toBe("THE CASEBOOK  ·  0 OF 8 LANDED  ·  3 VEHICLES SAVED");
   });
 });
 
@@ -218,8 +233,11 @@ describe("the whole formatter surface", () => {
       severityMark("advisory"),
       standingLine(null),
       standingLine(standing()),
-      boardLine(0, 8),
-      boardLine(8, 8),
+      boardLine(0, 0, 8),
+      boardLine(0, 8, 8),
+      boardLine(2, 5, 8),
+      boardLine(8, 8, 8),
+      casebookHeader(1, 4, 8),
       abortLine(null),
       durationLine(5),
       triggerLine({ kind: "start" }),

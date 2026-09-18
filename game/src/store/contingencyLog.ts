@@ -136,6 +136,19 @@ export function metCount(): number {
   return read().filter((entry) => entry.objectiveMet).length;
 }
 
+/**
+ * How many cases ended with the vehicle intact — landed or flown back out.
+ *
+ * A different number from `metCount`, and the board needs both. A case's
+ * objective is to land it; an abort never meets that, but it is the second way
+ * a contingency ends well and the report's own headline for it is "vehicle
+ * saved". Counting only met objectives is what made a pilot who flew eight
+ * textbook aborts read "none survived yet" on the menu.
+ */
+export function savedCount(): number {
+  return read().filter((entry) => entry.outcome !== "lost").length;
+}
+
 /** What a finished run offers the board. */
 export interface RunStanding {
   readonly caseId: string;

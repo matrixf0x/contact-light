@@ -14,7 +14,7 @@ import { starGlyphs, rateRun } from "@engine/mission/rating";
 import { MISSIONS, type Mission } from "../data/missions";
 import { isSolved, parFor } from "../data/solutions";
 import { bestRunFor, listRuns } from "../store/flightLog";
-import { metCount } from "../store/contingencyLog";
+import { metCount, savedCount } from "../store/contingencyLog";
 import { boardLine } from "../ui/contingencyFormat";
 import { DIM, FONT, GOOD as ACCENT, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
@@ -194,6 +194,7 @@ export class MenuScene extends Phaser.Scene {
   private contingencyLine(): string {
     return `Real spaceflight anomalies, flown as they happened: ${boardLine(
       metCount(),
+      savedCount(),
       CASES.length
     )}.   C`;
   }

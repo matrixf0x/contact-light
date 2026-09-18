@@ -38,12 +38,24 @@ import {
   rosterLine,
   temperatureLine,
 } from "../ui/atlasFormat";
+import { rowsThatFit } from "../ui/layout";
 import { BAD, DIM, FAINT, FONT, GOOD, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
 const ROW_HEIGHT = 38;
+/** Most rows the list will ever show, however tall the window is. */
 const MAX_VISIBLE_ROWS = 12;
 const LIST_TOP = 214;
+
+/**
+ * Space at the bottom the list may not use.
+ *
+ * The key legend sits 46 px up and each row carries a sub-line under it, so the
+ * guard is the legend plus a row's own overhang. Without it the twelfth row of
+ * a fixed twelve was drawn over the legend on any window shorter than about
+ * 740 px — which is an ordinary browser window on a 768-tall laptop screen.
+ */
+const LIST_FOOTER_GUARD = 72;
 
 export class AtlasScene extends Phaser.Scene {
   private surveys: readonly BodySurvey[] = [];
@@ -169,6 +181,17 @@ export class AtlasScene extends Phaser.Scene {
     return Math.min(660, Math.max(520, this.scale.width * 0.54));
   }
 
+  /** Rows the current window has room for. Read fresh: the canvas resizes. */
+  private visibleRows(): number {
+    return rowsThatFit(
+      this.scale.height,
+      LIST_TOP,
+      ROW_HEIGHT,
+      LIST_FOOTER_GUARD,
+      MAX_VISIBLE_ROWS
+    );
+  }
+
   private buildRows(): void {
     for (const row of this.rows) row.destroy();
     for (const marker of this.markers) marker.destroy();
@@ -181,7 +204,7 @@ export class AtlasScene extends Phaser.Scene {
         : `CHALLENGE ORDER  ·  EASIEST FIRST`
     );
 
-    const visible = Math.min(MAX_VISIBLE_ROWS, this.surveys.length - this.scrollTop);
+    const visible = Math.min(this.visibleRows(), this.surveys.length - this.scrollTop);
     for (let i = 0; i < visible; i++) {
       const index = this.scrollTop + i;
       const survey = this.surveys[index] as BodySurvey;
@@ -240,8 +263,8 @@ export class AtlasScene extends Phaser.Scene {
     if (this.selected < this.scrollTop) {
       this.scrollTop = this.selected;
       this.buildRows();
-    } else if (this.selected >= this.scrollTop + MAX_VISIBLE_ROWS) {
-      this.scrollTop = this.selected - MAX_VISIBLE_ROWS + 1;
+    } else if (this.selected >= this.scrollTop + this.visibleRows()) {
+      this.scrollTop = this.selected - this.visibleRows() + 1;
       this.buildRows();
     }
 
@@ -297,7 +320,7 @@ export class AtlasScene extends Phaser.Scene {
 
     const next = currentId ? this.surveys.findIndex((entry) => entry.body.id === currentId) : 0;
     this.selected = next >= 0 ? next : 0;
-    this.scrollTop = Math.max(0, Math.min(this.selected, this.surveys.length - MAX_VISIBLE_ROWS));
+    this.scrollTop = Math.max(0, Math.min(this.selected, this.surveys.length - this.visibleRows()));
     this.buildRows();
     this.select(this.selected);
   }

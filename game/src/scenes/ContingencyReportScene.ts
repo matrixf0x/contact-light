@@ -26,8 +26,21 @@ import {
   outcomeColor,
   standingLine,
 } from "../ui/contingencyFormat";
+import { fitAbove } from "../ui/layout";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, limitColor, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
+
+/** Distance from the bottom of the viewport to the key legend. */
+const KEY_HINTS_OFFSET = 46;
+
+/** Where the findings would sit if they were short enough to. */
+const FINDINGS_OFFSET = 200;
+
+/** Clear space kept between the findings and the key legend. */
+const FINDINGS_GUTTER = 14;
+
+/** Space a small-caps heading takes above the block it labels. */
+const HEADING_HEIGHT = 22;
 
 export interface ContingencyReportData {
   readonly record: FlightRecord;
@@ -83,13 +96,19 @@ export class ContingencyReportScene extends Phaser.Scene {
       result.objectiveMet ? GOOD : WARN
     );
 
-    this.flightNumbers(48, 150);
-    this.notes(48, height - 200, Math.min(700, width * 0.56));
+    const numbersBottom = this.flightNumbers(48, 150);
+    this.notes(
+      48,
+      height - FINDINGS_OFFSET,
+      Math.min(700, width * 0.56),
+      numbersBottom + 24,
+      height - KEY_HINTS_OFFSET - FINDINGS_GUTTER
+    );
     this.timeline(Math.min(620, width * 0.5), 150, Math.max(320, width * 0.44 - 48));
 
     this.text(
       48,
-      height - 46,
+      height - KEY_HINTS_OFFSET,
       "ENTER  back to the casebook    R  fly it again    D  scrubbable debrief    ESC  menu",
       13,
       DIM
@@ -101,13 +120,22 @@ export class ContingencyReportScene extends Phaser.Scene {
       this.scene.start("Flight", { missionId: this.mission.id })
     );
     keyboard.on("keydown-D", () =>
-      this.scene.start("Debrief", { record: this.report.record, returnTo: "Contingency" })
+      this.scene.start("Debrief", {
+        record: this.report.record,
+        returnTo: "Contingency",
+        resumeTo: "Contingency",
+      })
     );
     keyboard.on("keydown-ESC", () => this.scene.start("Menu"));
   }
 
-  /** What the vehicle was doing when the flight ended. */
-  private flightNumbers(x: number, top: number): void {
+  /**
+   * What the vehicle was doing when the flight ended.
+   *
+   * Returns the bottom of the block, because the findings below it are placed
+   * against it rather than against a constant.
+   */
+  private flightNumbers(x: number, top: number): number {
     const result = this.report.result;
     const outcome = this.report.record.outcome;
     const gear = this.mission.vehicle.gear;
@@ -172,6 +200,7 @@ export class ContingencyReportScene extends Phaser.Scene {
     const standing = standingFor(result.caseId);
     this.text(x, y + 8, "YOUR STANDING ON THIS CASE", 11, DIM);
     this.text(x, y + 26, standingLine(standing), 13, INK);
+    return y + 44;
   }
 
   /** The fault timeline, drawn and then listed underneath. */
@@ -202,13 +231,30 @@ export class ContingencyReportScene extends Phaser.Scene {
     }
   }
 
-  /** The runtime's own reading of the flight, one line each. */
-  private notes(x: number, top: number, width: number): void {
-    this.text(x, top - 22, "FINDINGS", 11, DIM);
-    this.text(x, top, this.report.result.notes.join("\n"), 12, DIM, {
+  /**
+   * The runtime's own reading of the flight, one line each.
+   *
+   * Placed against its own measured height rather than at a fixed distance
+   * from the bottom of the window. There can be five findings, several of them
+   * long enough to wrap twice in this column, and pinned at a constant the
+   * block ran straight through the key legend and off the bottom of a short
+   * window — taking the last thing the report had to say with it.
+   */
+  private notes(
+    x: number,
+    preferred: number,
+    width: number,
+    minTop: number,
+    floor: number
+  ): void {
+    const body = this.text(x, preferred, this.report.result.notes.join("\n"), 12, DIM, {
       wordWrap: { width },
       lineSpacing: 5,
     });
+
+    const top = fitAbove(preferred - HEADING_HEIGHT, body.height + HEADING_HEIGHT, floor, minTop);
+    this.text(x, top, "FINDINGS", 11, DIM);
+    body.setY(top + HEADING_HEIGHT);
   }
 
   private text(

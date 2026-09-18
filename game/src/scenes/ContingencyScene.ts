@@ -17,8 +17,9 @@ import { CASES, commandFaultCount, type ContingencyCase } from "@engine/continge
 import { wetMass } from "@engine/sim/vehicles";
 import { contingencyIdFor, missionFor } from "../data/contingencies";
 import { getSolution, isSolved } from "../data/solutions";
-import { metCount, standingFor } from "../store/contingencyLog";
+import { metCount, savedCount, standingFor } from "../store/contingencyLog";
 import {
+  casebookHeader,
   durationLine,
   faultChannel,
   faultSummary,
@@ -81,7 +82,7 @@ export class ContingencyScene extends Phaser.Scene {
     this.text(
       48,
       LIST_TOP - 30,
-      `THE CASEBOOK  ·  ${metCount()} OF ${CASES.length} SURVIVED`,
+      casebookHeader(metCount(), savedCount(), CASES.length),
       11,
       DIM
     );

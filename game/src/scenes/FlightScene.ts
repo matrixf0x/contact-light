@@ -24,6 +24,7 @@ import { LanderView } from "../render/LanderView";
 import { Starfield } from "../render/Starfield";
 import { TerrainView } from "../render/TerrainView";
 import { getMission, type Mission } from "../data/missions";
+import { backTarget, type BackTarget } from "../ui/navigation";
 import { teardownOnShutdown } from "./lifecycle";
 
 /**
@@ -60,6 +61,15 @@ export class FlightScene extends Phaser.Scene {
    * the debrief's retry — flies the contingency without knowing about it.
    */
   private contingencyCase: ContingencyCase | null = null;
+  /**
+   * Where leaving the flight goes back to.
+   *
+   * Carried from the briefing rather than assumed, so abandoning an expedition
+   * mid-descent returns to the spacecraft roster the player launched it from
+   * instead of the authored mission list. A contingency overrides it with its
+   * own board: the casebook flies straight to this scene without a briefing.
+   */
+  private returnTo: BackTarget = "Menu";
   private contingency: ContingencyRun | null = null;
   private annunciator: Annunciator | null = null;
 
@@ -76,9 +86,10 @@ export class FlightScene extends Phaser.Scene {
     super({ key: "Flight" });
   }
 
-  init(data: { missionId: string }): void {
+  init(data: { missionId: string; returnTo?: string }): void {
     this.mission = getMission(data.missionId);
     this.contingencyCase = contingencyCaseFor(data.missionId);
+    this.returnTo = backTarget(data.returnTo);
   }
 
   create(): void {
@@ -115,9 +126,11 @@ export class FlightScene extends Phaser.Scene {
 
     this.cameras.main.setBackgroundColor(0x05070c);
 
-    this.input.keyboard!.on("keydown-R", () => this.scene.restart({ missionId: m.id }));
+    this.input.keyboard!.on("keydown-R", () =>
+      this.scene.restart({ missionId: m.id, returnTo: this.returnTo })
+    );
     this.input.keyboard!.on("keydown-ESC", () =>
-      this.scene.start(this.contingencyCase ? "Contingency" : "Menu")
+      this.scene.start(this.contingencyCase ? "Contingency" : this.returnTo)
     );
     // Both are no-ops on a healthy descent, so they are bound unconditionally
     // rather than left to leak a listener on the next contingency flight.
@@ -185,7 +198,7 @@ export class FlightScene extends Phaser.Scene {
       return;
     }
 
-    this.scene.start("Result", { missionId: mission.id, record });
+    this.scene.start("Result", { missionId: mission.id, record, returnTo: this.returnTo });
   }
 
   /**

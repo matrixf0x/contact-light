@@ -156,9 +156,34 @@ export function faultSummary(entry: ContingencyCase): string {
   return unique.join(", ");
 }
 
-/** Progress across the casebook, for the menu row. */
-export function boardLine(met: number, total: number): string {
-  if (met === 0) return `${total} real anomalies, none survived yet`;
+/**
+ * Progress across the casebook, for the menu row.
+ *
+ * Two counts, because a contingency has two ways to end well and they are not
+ * the same achievement. `met` is the case's own objective, which is always to
+ * get it on the ground. `saved` is every case the vehicle came through,
+ * including the aborts — and an abort is a result the game explicitly teaches,
+ * so a pilot who has flown nothing but aborts must not be told that none of
+ * them survived.
+ */
+export function boardLine(met: number, saved: number, total: number): string {
   if (met >= total) return `all ${total} anomalies survived`;
-  return `${met} of ${total} anomalies survived`;
+  if (met === 0) {
+    return saved === 0
+      ? `${total} real anomalies, none survived yet`
+      : `${saved} of ${total} vehicles saved, no landing yet`;
+  }
+  return saved > met
+    ? `${met} of ${total} landed, ${saved} vehicles saved`
+    : `${met} of ${total} anomalies survived`;
+}
+
+/**
+ * The casebook board's own header, in the same two counts.
+ *
+ * Lives here rather than in the scene for the reason every other line does: a
+ * screen that also decides what the numbers mean cannot be tested.
+ */
+export function casebookHeader(met: number, saved: number, total: number): string {
+  return `THE CASEBOOK  ·  ${met} OF ${total} LANDED  ·  ${saved} VEHICLES SAVED`;
 }

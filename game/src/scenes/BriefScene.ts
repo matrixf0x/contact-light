@@ -20,15 +20,9 @@ import type { MissionSolution } from "@engine/autopilot/types";
 import { getSolution, isSolved } from "../data/solutions";
 import { getMission, type Mission } from "../data/missions";
 import { bestRunFor } from "../store/flightLog";
+import { backLabel, backTarget, type BackTarget } from "../ui/navigation";
 import { clock, DIM, FAINT, FONT, GOOD, INK, WARN, BAD } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
-
-/** What ESC says it will do, per caller. */
-const BACK_LABELS: Readonly<Record<string, string>> = {
-  Menu: "back to mission select",
-  Outfit: "back to the spacecraft roster",
-  Atlas: "back to the atlas",
-};
 
 const DIFFICULTY_COLOR: Readonly<Record<string, string>> = {
   routine: GOOD,
@@ -48,7 +42,7 @@ export class BriefScene extends Phaser.Scene {
    * onto a list of six authored ones with no way back to the world they were
    * looking at.
    */
-  private returnTo = "Menu";
+  private returnTo: BackTarget = "Menu";
   private readonly owned: Phaser.GameObjects.GameObject[] = [];
 
   constructor() {
@@ -57,7 +51,7 @@ export class BriefScene extends Phaser.Scene {
 
   init(data: { missionId: string; returnTo?: string }): void {
     this.mission = getMission(data.missionId);
-    this.returnTo = data.returnTo ?? "Menu";
+    this.returnTo = backTarget(data.returnTo);
   }
 
   create(): void {
@@ -262,7 +256,7 @@ export class BriefScene extends Phaser.Scene {
     this.text(
       48,
       height - 46,
-      `ENTER  fly the mission          ESC  ${BACK_LABELS[this.returnTo] ?? "back"}`,
+      `ENTER  fly the mission          ESC  ${backLabel(this.returnTo)}`,
       13,
       DIM
     );
@@ -287,7 +281,9 @@ export class BriefScene extends Phaser.Scene {
   }
 
   private fly(): void {
-    this.scene.start("Flight", { missionId: this.mission.id });
+    // The entrance travels with the mission: the result screen and the flight
+    // itself both back out to wherever this briefing was opened from.
+    this.scene.start("Flight", { missionId: this.mission.id, returnTo: this.returnTo });
   }
 
   shutdown(): void {

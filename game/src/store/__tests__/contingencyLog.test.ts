@@ -147,6 +147,30 @@ describe("metCount", () => {
   });
 });
 
+describe("savedCount", () => {
+  it("counts an abort, which meets no objective but saves the vehicle", () => {
+    const store = loadStore(fakeStorage());
+    store.recordStanding(run({ caseId: CASE_ID, outcome: "aborted", objectiveMet: false }));
+    store.recordStanding(
+      run({ caseId: OTHER_CASE_ID, outcome: "aborted", objectiveMet: false })
+    );
+    expect(store.metCount()).toBe(0);
+    expect(store.savedCount()).toBe(2);
+  });
+
+  it("does not count a case the vehicle was lost on", () => {
+    const store = loadStore(fakeStorage());
+    store.recordStanding(run({ caseId: CASE_ID, outcome: "lost", objectiveMet: false }));
+    expect(store.savedCount()).toBe(0);
+  });
+
+  it("counts a damaged landing: the vehicle is down, not lost", () => {
+    const store = loadStore(fakeStorage());
+    store.recordStanding(run({ caseId: CASE_ID, outcome: "damaged", objectiveMet: false }));
+    expect(store.savedCount()).toBe(1);
+  });
+});
+
 describe("reading hostile storage", () => {
   it("drops a standing naming a case this build does not have", () => {
     // The board draws every column of a row from the casebook, so a retired

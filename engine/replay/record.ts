@@ -174,16 +174,74 @@ export function recordRun(
 }
 
 /**
+ * Where a stored outcome and a re-derived one disagree, in one line.
+ *
+ * Exact comparison, no tolerance. Every field here is a pure function of the
+ * final flight state, and the hash chain has already established that the
+ * replay reached the same state bit for bit — so on an untampered record from
+ * this engine version these numbers are identical, and anything else is a
+ * number somebody typed.
+ *
+ * The score is only checked when the caller supplies par, because the score is
+ * the one field that is not derivable from the journal alone.
+ */
+function outcomeDisagreement(
+  claimed: RunOutcome,
+  actual: RunOutcome,
+  checkScore: boolean
+): string | null {
+  if (claimed.status !== actual.status) {
+    return `record says the flight ${claimed.status}, the journal ${actual.status}`;
+  }
+  if (claimed.grade !== actual.grade) {
+    return `record says a ${claimed.grade} landing, the journal lands ${actual.grade}`;
+  }
+
+  const numbers: readonly (readonly [string, number, number, number])[] = [
+    ["mission time", claimed.time_s, actual.time_s, 2],
+    ["propellant used", claimed.propellantUsed_kg, actual.propellantUsed_kg, 2],
+    ["propellant left", claimed.propellantRemaining_kg, actual.propellantRemaining_kg, 2],
+    ["range from the pad", claimed.missDistance_m, actual.missDistance_m, 2],
+    ["touchdown rate", claimed.verticalSpeed_ms, actual.verticalSpeed_ms, 2],
+    ["lateral at contact", claimed.horizontalSpeed_ms, actual.horizontalSpeed_ms, 2],
+    ["tilt at contact", claimed.tiltError_rad, actual.tiltError_rad, 4],
+  ];
+  for (const [label, want, got, digits] of numbers) {
+    if (!Object.is(want, got)) {
+      return `record says ${label} ${want.toFixed(digits)}, the journal gives ${got.toFixed(digits)}`;
+    }
+  }
+
+  if (checkScore && claimed.score !== actual.score) {
+    return `record claims ${claimed.score} points, the journal scores ${actual.score}`;
+  }
+  return null;
+}
+
+/**
  * Re-fly a record and check it reproduces.
  *
  * Failure modes are reported separately because they mean different things: a
  * version mismatch is the engine's fault and the run is merely unverifiable, a
  * hash mismatch on a current-version record means the journal or the config
  * has been tampered with.
+ *
+ * The stored outcome is re-derived from the replay and compared, not taken on
+ * trust. The hash chain only proves that the journal produces the flight it
+ * claims to; every screen in the game — and a leaderboard — reads the *score*
+ * and the touchdown numbers off `record.outcome`, so a record with a genuine
+ * journal and a hand-edited outcome used to display as VERIFIED with whatever
+ * numbers it carried.
+ *
+ * `parPropellantRemaining_kg` is optional because it is not in the record and
+ * not derivable from it: it comes from the solver, and only a caller that can
+ * reach the solver for this mission has it. Supply it and the score is checked
+ * too, which is the field a submission would be lying about.
  */
 export function verifyRecord(
   config: FlightConfig,
-  record: FlightRecord
+  record: FlightRecord,
+  parPropellantRemaining_kg?: number
 ): RecordVerification {
   if (record.version !== RECORD_VERSION) {
     return {
@@ -246,6 +304,20 @@ export function verifyRecord(
     return {
       ok: false,
       reason: "tick hashes diverged — journal does not produce this flight",
+      expectedHash: record.finalHash,
+      actualHash,
+    };
+  }
+
+  const disagreement = outcomeDisagreement(
+    record.outcome,
+    summarise(replay, parPropellantRemaining_kg ?? 0),
+    parPropellantRemaining_kg !== undefined
+  );
+  if (disagreement) {
+    return {
+      ok: false,
+      reason: `the journal replays, but the stored result does not match it — ${disagreement}`,
       expectedHash: record.finalHash,
       actualHash,
     };
