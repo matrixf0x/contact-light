@@ -39,8 +39,14 @@ const MIN_THRUST_TO_WEIGHT = 1.12;
  */
 const MAX_BUDGET_FRACTION = 0.72;
 
-/** The solver abandons a descent at 180 s, so a designed one must finish well inside. */
-const MAX_DESCENT_S = 130;
+/**
+ * A descent longer than this does not finish inside the simulation window.
+ *
+ * Exported because `par.ts` reuses it as a hard scope limit (the flight loop
+ * will not run forever), as distinct from `MAX_BUDGET_FRACTION` below, which
+ * is a roster-recommendation margin rather than a physical one.
+ */
+export const MAX_DESCENT_S = 130;
 
 /**
  * Fastest the braking burn may open at, m/s.
@@ -51,8 +57,11 @@ const MAX_DESCENT_S = 130;
  * excludes — a Falcon 9 stage would reach 250 m/s falling the five kilometres
  * the kinematics ask for, and every real Earth landing starts with an entry
  * burn this game does not simulate.
+ *
+ * Exported for the same reason as `MAX_DESCENT_S`: this is a scope limit
+ * (the game does not model an entry phase), not a margin-for-humans one.
  */
-const MAX_IGNITION_SPEED_MS = 180;
+export const MAX_IGNITION_SPEED_MS = 180;
 
 /** Below this thrust-to-weight every correction costs altitude you do not have. */
 const TIGHT_THRUST_TO_WEIGHT = 1.5;

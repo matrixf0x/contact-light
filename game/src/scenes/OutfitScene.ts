@@ -161,11 +161,11 @@ export class OutfitScene extends Phaser.Scene {
   }
 
   /**
-   * True when the solver has already been asked about this pairing and said no.
+   * True when certification has already been asked about this pairing and
+   * said no.
    *
-   * Read from the engine's certificate cache and never computed here: a
-   * certificate is a full simulated descent, and `isCertificationCached` is
-   * what makes this a map lookup rather than thirteen of them.
+   * Read from the engine's certificate cache and never computed here, so a
+   * refused pairing reads as one lookup rather than thirteen of them.
    */
   private isRefused(vehicleId: string): boolean {
     const ref: ExpeditionRef = { bodyId: this.bodyId, vehicleId, seed: this.seed };
@@ -351,10 +351,8 @@ export class OutfitScene extends Phaser.Scene {
   /**
    * Certify, then brief.
    *
-   * The analytic verdict is right about physics and silent about whether the
-   * guidance law can fly it. The solver is the gate of record, so it runs
-   * before the briefing opens — and the briefing then reads the same cached
-   * certificate rather than solving a second time.
+   * Certification runs before the briefing opens, and the briefing then reads
+   * the same cached certificate rather than certifying a second time.
    */
   private certifyAndFly(): void {
     const entry = this.current();
@@ -369,10 +367,10 @@ export class OutfitScene extends Phaser.Scene {
       return;
     }
 
-    // A certificate is a full simulated descent, several times over when the
-    // solver's retry ladder runs. Say what is happening, then do it on the
-    // next tick so the message is actually painted.
-    this.status.setText("CERTIFYING — flying the autopilot down this site…").setColor(DIM);
+    // Certification is a closed-form calculation now — effectively free —
+    // but the deferral stays: say what is happening, then do it on the next
+    // tick so the message is actually painted before the result lands.
+    this.status.setText("CERTIFYING this site…").setColor(DIM);
     this.time.delayedCall(16, () => this.finishCertification(ref));
   }
 
@@ -381,12 +379,10 @@ export class OutfitScene extends Phaser.Scene {
     if (!solution.feasible) {
       // The refusal is now cached, so the recommendation moves off this
       // pairing: name where it went rather than leaving the player to try the
-      // roster one row at a time. On worlds where the lowest-challenge pairing
-      // is one the solver cannot fly — Mercury is the one in the catalogue —
-      // this is the difference between a dead keypress and a next step.
+      // roster one row at a time.
       this.status
         .setText(
-          `NOT CERTIFIED — the autopilot could not land it: ${solution.failure}. ${this.alternative()}`
+          `NOT CERTIFIED — the numbers do not close: ${solution.failure}. ${this.alternative()}`
         )
         .setColor(BAD);
       return;

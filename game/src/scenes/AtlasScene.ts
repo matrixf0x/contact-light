@@ -100,7 +100,7 @@ export class AtlasScene extends Phaser.Scene {
     this.text(
       48,
       86,
-      "Twenty-seven real worlds with their measured numbers. Every descent below is derived from those numbers and certified by the autopilot before you fly it.",
+      "Twenty-seven real worlds with their measured numbers. Every descent below is derived from those numbers and certified before you fly it.",
       12,
       DIM,
       { wordWrap: { width: Math.min(900, this.scale.width - 96) }, lineSpacing: 4 }
@@ -139,10 +139,10 @@ export class AtlasScene extends Phaser.Scene {
   /**
    * The daily row.
    *
-   * Picking it means certifying candidate descents with the solver, which is a
-   * full simulated flight each. That is tens of milliseconds and would show as
-   * a black frame if it ran before the first paint, so the row says what it is
-   * doing and resolves on the next tick — the same trick the briefing uses.
+   * Picking it means certifying candidate descents, which is a closed-form
+   * calculation now rather than a simulated flight — effectively free. The
+   * deferral stays anyway: the row says what it is doing and resolves on the
+   * next tick, the same trick the briefing uses.
    */
   private dailyHeader(): void {
     this.text(48, 148, "DESCENT OF THE DAY", 11, DIM);
@@ -156,10 +156,10 @@ export class AtlasScene extends Phaser.Scene {
 
       if (!ref) {
         // Only reachable if nothing in the catalogue certifies, which would
-        // mean the roster or the solver is broken. Say so rather than showing
-        // an empty row.
+        // mean the roster or the certifier is broken. Say so rather than
+        // showing an empty row.
         this.dailyLine.setText("NO CERTIFIED DESCENT TODAY").setColor(BAD);
-        this.dailyNote.setText("The autopilot could not land anything in the catalogue.");
+        this.dailyNote.setText("Nothing in the catalogue certified today.");
         return;
       }
 

@@ -12,10 +12,10 @@
  * same moment, and a stored run from three weeks ago still identifies which
  * daily it was.
  *
- * It is also certified before it is offered. The analytic assessment passes a
- * handful of pairings the autopilot cannot actually land (see
- * `certification.ts`), and handing one of those to every player on the same
- * morning is the worst possible way to find out.
+ * It is also certified before it is offered (see `certification.ts`) — a
+ * catalogue in which nothing certifies must not crash the atlas, so the daily
+ * walks past anything uncertified rather than handing it to every player on
+ * the same morning.
  */
 import { flyablePairings } from "./catalogue";
 import { certifyExpedition } from "./certification";
@@ -106,7 +106,7 @@ export function dailyWorldIndex(day: number, count: number, depth = MAX_LOOKBACK
 }
 
 /**
- * Walk the day's candidates until one the autopilot can land.
+ * Walk the day's candidates until one certifies.
  *
  * The walk is a rotation from a hashed starting point rather than a re-draw,
  * so it stays a pure function of the day: no retry counter, no clock, and the
@@ -114,8 +114,7 @@ export function dailyWorldIndex(day: number, count: number, depth = MAX_LOOKBACK
  *
  * Yesterday's world is skipped rather than being handed in, because the only
  * honest source for it is the same rule — and the rule is closed form, so
- * asking it costs a handful of integer multiplies instead of the full
- * simulated descent that certifying yesterday's pick used to cost.
+ * asking it costs a handful of integer multiplies.
  */
 function certifiedPick(day: number): VehicleSuitability | null {
   const groups = bodiesWithPairings();
@@ -126,8 +125,8 @@ function certifiedPick(day: number): VehicleSuitability | null {
   const yesterdayGroup = groups.length > 1 ? dailyWorldIndex(day - 1, groups.length) : -1;
   const firstVehicle = hash(day, 1);
 
-  // Two passes: the first refuses yesterday's world even when the solver turns
-  // today's own down, the second accepts it rather than returning nothing.
+  // Two passes: the first refuses yesterday's world even when certification
+  // turns today's own down, the second accepts it rather than returning nothing.
   for (const allowYesterday of [false, true]) {
     for (let step = 0; step < groups.length; step++) {
       const index = (firstGroup + step) % groups.length;
@@ -144,7 +143,7 @@ function certifiedPick(day: number): VehicleSuitability | null {
   return null;
 }
 
-/** Certified picks, memoised by day — each one costs at least one full descent. */
+/** Certified picks, memoised by day. */
 const picks = new Map<number, VehicleSuitability | null>();
 
 /**
@@ -154,12 +153,12 @@ const picks = new Map<number, VehicleSuitability | null>();
  * uniform draw repeats about once a month, and a daily that hands you
  * yesterday's world reads as a bug whatever the arithmetic says. The rotation
  * that guarantees it is `dailyWorldIndex`; a world can only come round twice
- * if the solver refuses every pairing on it, which the second pass allows
+ * if certification refuses every pairing on it, which the second pass allows
  * rather than offering no daily at all.
  *
  * Returns null only if nothing in the catalogue certifies, which would mean
- * the roster or the solver is broken — the caller shows the atlas without a
- * daily rather than crashing.
+ * the roster or the certifier is broken — the caller shows the atlas without
+ * a daily rather than crashing.
  */
 export function dailyPairing(day: number): VehicleSuitability | null {
   const cached = picks.get(day);

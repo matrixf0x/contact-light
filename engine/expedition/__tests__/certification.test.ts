@@ -1,22 +1,24 @@
 /**
  * The feasibility gate.
  *
- * PLAN.md §8: no mission enters the game until the solver has landed it. The
- * authored missions get that from `solveDescent` being run on the briefing
- * screen; derived expeditions get it from here.
+ * PLAN.md §8: no mission enters the game until it certifies. The authored
+ * missions get that from `certifyPairing` being run on the briefing screen;
+ * derived expeditions get it from here.
  *
- * The important test is the last one. It flies the autopilot down the easiest
- * pairing on every reachable body in the catalogue and insists it survives —
- * twenty-one full 120 Hz descents, about two and a half seconds. If a constant
- * in `descent.ts` or `planner.ts` moves in a way that makes a world unlandable,
- * this is what says so.
+ * This used to fly a simulated guidance law (`engine/autopilot/`, removed
+ * 2026-10-15) down every pairing and could catch a handful the algebra passed
+ * but the guidance law could not actually control down — a Falcon 9 first
+ * stage's tilt tolerance against its own idle thrust, on some low-gravity
+ * worlds. That extra check went with the solver it needed: certification is
+ * now `certifyPairing`'s own closed-form verdict (see `../par.ts`), a
+ * deliberate *superset* of `assessSuitability`'s — so "the catalogue gate"
+ * test below is arithmetic over a hundred and thirty pairings rather than
+ * twenty-one full 120 Hz descents.
  */
 import { surveyCatalogue } from "../catalogue";
 import { certifyExpedition, configForPlan, isCertificationCached, isExpeditionCertified } from "../certification";
 import { planExpedition } from "../planner";
 import type { ExpeditionRef } from "../types";
-
-jest.setTimeout(120_000);
 
 const luna: ExpeditionRef = { bodyId: "luna", vehicleId: "surveyor", seed: 4242 };
 
@@ -42,16 +44,14 @@ describe("configForPlan", () => {
 });
 
 describe("certifyExpedition", () => {
-  it("lands the reference expedition and reports par", () => {
+  it("certifies the reference expedition and reports par", () => {
     const solution = certifyExpedition(luna);
     expect(solution.feasible).toBe(true);
-    expect(solution.grade).not.toBe("crash");
     expect(solution.parPropellantRemaining_kg).toBeGreaterThan(0);
     expect(solution.parTime_s).toBeGreaterThan(0);
-    expect(solution.journal.length).toBeGreaterThan(0);
   });
 
-  it("caches, because each certificate costs a full simulated descent", () => {
+  it("caches, because the certificate is looked up by expedition id", () => {
     const ref: ExpeditionRef = { bodyId: "callisto", vehicleId: "surveyor", seed: 31 };
     expect(isCertificationCached(ref)).toBe(false);
     const first = certifyExpedition(ref);
@@ -59,16 +59,18 @@ describe("certifyExpedition", () => {
     expect(certifyExpedition(ref)).toBe(first);
   });
 
-  it("refuses a pairing the algebra passes and the guidance law cannot fly", () => {
-    // A Falcon 9 first stage on Enceladus: thrust and propellant to spare,
-    // but its footprint tolerates five degrees of tilt and its engine at idle
-    // makes eighty times the stage's weight there. Nothing short of flying it
-    // finds this, which is the whole reason certification exists.
-    const ref: ExpeditionRef = { bodyId: "enceladus", vehicleId: "falcon9-booster", seed: 12345 };
-    const suitability = planExpedition(ref).suitability;
-    expect(suitability.verdict).not.toBe("impossible");
-    expect(certifyExpedition(ref).feasible).toBe(false);
-    expect(isExpeditionCertified(ref)).toBe(false);
+  it("certifies at least everything the roster calls not-impossible", () => {
+    // Certification is a superset of `assessSuitability`'s verdict (see the
+    // file doc), so the implication only runs one way: not-impossible must
+    // certify, but a certified pairing may still be one the roster is more
+    // conservative about recommending.
+    for (const survey of surveyCatalogue()) {
+      for (const pairing of survey.suitability) {
+        if (pairing.verdict === "impossible") continue;
+        const ref: ExpeditionRef = { bodyId: pairing.bodyId, vehicleId: pairing.vehicleId, seed: 12345 };
+        expect(isExpeditionCertified(ref)).toBe(true);
+      }
+    }
   });
 });
 

@@ -4,12 +4,12 @@
  * Eight descents from real anomalies: Apollo 11's program alarms, Beresheet's
  * reset, Hakuto-R's stale altimeter, SLIM's lost nozzle, Mars Polar Lander's
  * touchdown sensor. Every row names the flight it came from, what will break,
- * where it will break, and what the autopilot manages on the same descent with
- * nothing wrong — so a case that is brutal reads as brutal rather than broken.
+ * where it will break, and what the fault-free par on the same descent is — so
+ * a case that is brutal reads as brutal rather than broken.
  *
- * The par costs a full simulated descent, so it is computed for the selected
- * case only, on the tick after the screen has drawn. Same trick the atlas uses
- * for the descent of the day.
+ * Par is a closed-form calculation now, computed for the selected case only
+ * and deferred to the tick after the screen has drawn — the same trick the
+ * atlas uses for the descent of the day, kept for pacing rather than need.
  */
 import Phaser from "phaser";
 
@@ -225,11 +225,11 @@ export class ContingencyScene extends Phaser.Scene {
   }
 
   /**
-   * The autopilot's result on the same descent with nothing wrong.
+   * The fault-free par on the same descent with nothing wrong.
    *
-   * It is the honest yardstick for a contingency: if the solver lands it with
-   * 120 kg to spare, the fault is what the case is about. If the solver cannot
-   * land it at all, the case says so rather than leaving the pilot to wonder.
+   * It is the honest yardstick for a contingency: if par leaves 120 kg to
+   * spare, the fault is what the case is about. If the descent does not
+   * certify at all, the case says so rather than leaving the pilot to wonder.
    */
   private showPar(entry: ContingencyCase): void {
     const mission = missionFor(entry);
@@ -252,7 +252,7 @@ export class ContingencyScene extends Phaser.Scene {
     if (!solution.feasible) {
       this.parLine
         .setText(
-          `FAULT-FREE PAR    none — the autopilot cannot land this descent even with the vehicle healthy. ${solution.failure}`
+          `FAULT-FREE PAR    none — this descent does not close even with the vehicle healthy. ${solution.failure}`
         )
         .setColor(BAD);
       return;

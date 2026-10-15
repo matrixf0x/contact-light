@@ -6,9 +6,8 @@
  * descent they did not fly.
  */
 import { getBody } from "../../bodies/catalog";
-import { solveDescent } from "../../autopilot/solver";
 import { flatProfile } from "../../terrain/profile";
-import { TICK_HZ, type FlightConfig, type FlightInput } from "../../sim/flight";
+import { Flight, TICK_HZ, type FlightConfig, type FlightInput } from "../../sim/flight";
 import { APOLLO_LM, PHOENIX, VIKRAM } from "../../sim/vehicles";
 import {
   CHANNELS,
@@ -40,8 +39,37 @@ function hold(throttle: number, seconds: number): FlightInput[] {
   return new Array(Math.round(seconds * TICK_HZ)).fill({ throttle, rotate: 0 as const });
 }
 
+/**
+ * Fly a simple closed-loop descent, for these tests only.
+ *
+ * There is no optimal-descent solver in this game (see PLAN.md §3.4); this is
+ * a naive vertical-rate schedule good enough to fly a realistic descent to
+ * touchdown — these tests read the telemetry and the timeline, not the
+ * landing grade, so it does not need to be a *clean* touchdown.
+ */
+function flyDescent(cfg: FlightConfig): { journal: FlightInput[]; propellantRemaining_kg: number } {
+  const flight = new Flight(cfg);
+  const journal: FlightInput[] = [];
+  for (let i = 0; i < 180 * TICK_HZ; i++) {
+    const state = flight.getState();
+    if (state.status !== "flying") break;
+
+    const hoverThrottle = (state.mass_kg * state.gravity_ms2) / cfg.vehicle.maxThrust_N;
+    const netBraking = (cfg.vehicle.maxThrust_N * 0.9) / state.mass_kg - state.gravity_ms2;
+    const safeDescent =
+      netBraking > 0 ? Math.sqrt(2 * netBraking * Math.max(0, state.altitude_m - 2)) : 0;
+    const targetDescent = -Math.min(40, 0.4 + safeDescent * 0.6);
+    const error = targetDescent - state.velocityY_ms;
+
+    const input: FlightInput = { throttle: hoverThrottle + error * 0.35, rotate: 0 };
+    journal.push(input);
+    flight.step(input);
+  }
+  return { journal, propellantRemaining_kg: flight.getState().propellant_kg };
+}
+
 describe("sampleTelemetry", () => {
-  const solution = solveDescent(config());
+  const solution = flyDescent(config());
   const series = sampleTelemetry(config(), solution.journal);
 
   it("samples the whole flight at the requested stride", () => {
@@ -76,7 +104,7 @@ describe("sampleTelemetry", () => {
 
   it("measures dynamic pressure where there is air", () => {
     const titan = config({ body: getBody("titan"), vehicle: VIKRAM });
-    const solved = solveDescent(titan);
+    const solved = flyDescent(titan);
     const withAir = sampleTelemetry(titan, solved.journal);
     expect(withAir.maxDynamicPressure_Pa).toBeGreaterThan(0);
     expect(withAir.events.some((e) => e.kind === "max-q")).toBe(true);
@@ -102,13 +130,13 @@ describe("sampleTelemetry", () => {
   it("accumulates the impulse the engine actually delivered", () => {
     expect(series.totalImpulse_Ns).toBeGreaterThan(0);
     // Impulse and propellant are the same statement twice: I = ṁ·Isp·g0·t.
-    const burned = APOLLO_LM.propellantMass_kg - solution.parPropellantRemaining_kg;
+    const burned = APOLLO_LM.propellantMass_kg - solution.propellantRemaining_kg;
     expect(series.totalImpulse_Ns).toBeCloseTo(burned * APOLLO_LM.specificImpulse_s * 9.80665, 0);
   });
 });
 
 describe("sampleAtTick", () => {
-  const solution = solveDescent(config());
+  const solution = flyDescent(config());
   const series = sampleTelemetry(config(), solution.journal, { stride: 10 });
 
   it("clamps to the ends", () => {
@@ -124,7 +152,7 @@ describe("sampleAtTick", () => {
 });
 
 describe("channels", () => {
-  const solution = solveDescent(config());
+  const solution = flyDescent(config());
   const series = sampleTelemetry(config(), solution.journal);
 
   it("exposes every channel the debrief cycles through", () => {

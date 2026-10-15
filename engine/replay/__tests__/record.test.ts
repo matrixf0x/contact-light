@@ -6,7 +6,6 @@
  * tampering — with the inputs, the vehicle or the body — is detected.
  */
 import { getBody } from "../../bodies/catalog";
-import { solveDescent } from "../../autopilot/solver";
 import { flatProfile } from "../../terrain/profile";
 import { Flight, type FlightConfig, type FlightInput } from "../../sim/flight";
 import { APOLLO_LM, SURVEYOR, VIKRAM } from "../../sim/vehicles";
@@ -29,7 +28,11 @@ function config(overrides: Partial<FlightConfig> = {}): FlightConfig {
     terrain: TERRAIN,
     startAltitude_m: 400,
     startDownrange_m: 1200,
-    startVelocityX_ms: -4,
+    // Zero rather than the authored missions' nonzero drift: these tests are
+    // about the record/verify machinery, not about flying a translation, and
+    // a vertical-only descent is enough to land clean on this terrain, which
+    // starts and targets the same point.
+    startVelocityX_ms: 0,
     startVelocityY_ms: -10,
     startAngle_rad: 0,
     targetX_m: 1200,
@@ -61,6 +64,35 @@ function hoverJournal(ticks: number): FlightInput[] {
   return journal;
 }
 
+/**
+ * Fly a simple closed-loop descent to a clean landing, for these tests only.
+ *
+ * There is no optimal-descent solver in this game (see PLAN.md §3.4); this is
+ * a naive descent-rate schedule good enough to land the fixture cleanly,
+ * nothing more. Vertical-only is enough because `config()`'s start state
+ * carries no lateral drift.
+ */
+function flyToCleanLanding(cfg: FlightConfig): { journal: FlightInput[]; propellantRemaining_kg: number } {
+  const flight = new Flight(cfg);
+  const journal: FlightInput[] = [];
+  for (let i = 0; i < MAX_FLIGHT_TICKS; i++) {
+    const state = flight.getState();
+    if (state.status !== "flying") break;
+
+    const hoverThrottle = (state.mass_kg * state.gravity_ms2) / cfg.vehicle.maxThrust_N;
+    const netBraking = (cfg.vehicle.maxThrust_N * 0.9) / state.mass_kg - state.gravity_ms2;
+    const safeDescent =
+      netBraking > 0 ? Math.sqrt(2 * netBraking * Math.max(0, state.altitude_m - 2)) : 0;
+    const targetDescent = -Math.min(40, 0.4 + safeDescent * 0.6);
+    const error = targetDescent - state.velocityY_ms;
+
+    const input: FlightInput = { throttle: hoverThrottle + error * 0.35, rotate: 0 };
+    journal.push(input);
+    flight.step(input);
+  }
+  return { journal, propellantRemaining_kg: flight.getState().propellant_kg };
+}
+
 describe("hash", () => {
   it("separates values that differ only in their last bit", () => {
     const a = hashFloat(HASH_SEED, 1.0000000000000002);
@@ -78,10 +110,10 @@ describe("hash", () => {
 });
 
 describe("recordRun", () => {
-  const solution = solveDescent(config());
+  const solution = flyToCleanLanding(config());
 
   it("records a landing that verifies against its own journal", () => {
-    const record = recordRun(IDENTITY, config(), solution.journal, solution.parPropellantRemaining_kg);
+    const record = recordRun(IDENTITY, config(), solution.journal, solution.propellantRemaining_kg);
 
     expect(record.version).toBe(RECORD_VERSION);
     expect(record.bodyId).toBe("luna");
@@ -97,7 +129,7 @@ describe("recordRun", () => {
     // The shell keeps feeding inputs for a frame or two after touchdown; those
     // must not end up in the journal or the verifier's tick count disagrees.
     const padded = [...solution.journal, ...new Array(240).fill({ throttle: 1, rotate: 0 as const })];
-    const record = recordRun(IDENTITY, config(), padded, solution.parPropellantRemaining_kg);
+    const record = recordRun(IDENTITY, config(), padded, solution.propellantRemaining_kg);
 
     expect(record.ticks).toBeLessThan(padded.length);
     expect(decodeJournal(record.journal)).toHaveLength(record.ticks);
@@ -145,8 +177,8 @@ describe("recordRun", () => {
 });
 
 describe("verifyRecord", () => {
-  const solution = solveDescent(config());
-  const record = recordRun(IDENTITY, config(), solution.journal, solution.parPropellantRemaining_kg);
+  const solution = flyToCleanLanding(config());
+  const record = recordRun(IDENTITY, config(), solution.journal, solution.propellantRemaining_kg);
 
   it("rejects a journal edited to claim a softer landing", () => {
     const inputs = decodeJournal(record.journal);
@@ -232,7 +264,7 @@ describe("verifyRecord", () => {
       // Long enough that the engine-off descent reaches the ground inside the
       // journal; a journal that runs out would fail the tick count instead.
       new Array(3000).fill({ throttle: 0, rotate: 0 as const }),
-      solution.parPropellantRemaining_kg
+      solution.propellantRemaining_kg
     );
     expect(crashed.outcome.grade).toBe("crash");
 
@@ -249,13 +281,13 @@ describe("verifyRecord", () => {
     // No par: the score is not derivable from the journal, so it is not judged.
     expect(verifyRecord(config(), forged).ok).toBe(true);
 
-    const judged = verifyRecord(config(), forged, solution.parPropellantRemaining_kg);
+    const judged = verifyRecord(config(), forged, solution.propellantRemaining_kg);
     expect(judged.ok).toBe(false);
     expect(judged.reason).toContain("points");
   });
 
   it("still passes an untouched record when par is supplied", () => {
-    expect(verifyRecord(config(), record, solution.parPropellantRemaining_kg).ok).toBe(true);
+    expect(verifyRecord(config(), record, solution.propellantRemaining_kg).ok).toBe(true);
   });
 
   it("reports a stored outcome whose numbers are not numbers, rather than throwing", () => {
@@ -307,7 +339,7 @@ describe("replayFlight", () => {
   });
 
   it("stops at touchdown rather than burning through the tick budget", () => {
-    const solution = solveDescent(config());
+    const solution = flyToCleanLanding(config());
     const replay = replayFlight(config(), solution.journal);
     expect(replay.flight.getState().status).toBe("landed");
     expect(replay.ticks).toBe(solution.journal.length);

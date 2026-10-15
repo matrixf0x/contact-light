@@ -2,20 +2,21 @@
  * Which pairing the spacecraft roster should open on.
  *
  * The analytic `challenge` number orders a hundred and thirty pairings in
- * microseconds and is right about physics. It is silent about flyability: the
- * solver is the gate of record, and on some worlds the lowest-challenge
- * pairing is one the autopilot cannot actually bring down. Mercury is the
- * worked example — the Falcon 9 first stage scores the lowest challenge there
- * and the solver loses it on tilt every time, while Phoenix, a little further
- * up the list, certifies. Preselecting the refused one meant the first ENTER on
- * that world always failed.
+ * microseconds and is right about physics. Certification used to be a second,
+ * stricter gate on top of it: a simulated guidance law (`engine/autopilot/`,
+ * removed 2026-10-15) could refuse a pairing the algebra passed — a Falcon 9
+ * first stage whose footprint tolerates five degrees of tilt against an idle
+ * thrust many times its own weight, on some low-gravity worlds. Preselecting
+ * one of those meant the first ENTER on that world always failed.
  *
- * So the rule takes a second input: the pairings already *known* to be refused.
- * Known is the operative word — a certificate costs a full simulated descent,
- * so the scene may only report what the certification cache already holds, and
- * a cold session still opens on the lowest-challenge pairing. What this fixes
- * is the second look: once a world has refused a pairing, the roster stops
- * offering it as the recommendation.
+ * Certification is a closed-form calculation now (see
+ * `engine/expedition/par.ts`) and deliberately a *superset* of
+ * `assessSuitability`'s verdict, so that extra refusal can no longer happen
+ * in practice — every pairing this rule's `isRefused` sees as *not
+ * impossible* now also certifies. The second input stays as a defensive
+ * backstop rather than being ripped out: it costs one cache lookup, and it is
+ * what keeps this rule correct again if certification and suitability are
+ * ever allowed to diverge the other way.
  *
  * Kept out of the scene because a Phaser scene cannot be unit tested here, and
  * this is arithmetic over a list.

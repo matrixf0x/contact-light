@@ -6,6 +6,7 @@
  */
 export * from "./types";
 export { descentProfileFor, entrySpeedFor, TARGET_DESCENT_S, MIN_ESCAPE_VELOCITY_MS } from "./descent";
+export { certifyPairing, gradeDifficulty, type DifficultyGrade, type MissionCertificate } from "./par";
 export {
   assessSuitability,
   canHoldThrottle,

@@ -4,7 +4,7 @@
  * Re-flies a journal and keeps a sample every `stride` ticks plus a marker at
  * every moment worth naming. The debrief screen scrubs through the result, so
  * the sampling has to be dense enough to look continuous and sparse enough to
- * hold in memory for two flights at once (yours and the solver's).
+ * hold comfortably in memory.
  *
  * At the default stride of 6 a 60-second descent is 1,200 samples, about the
  * width of a laptop screen in pixels. Sampling finer would draw sub-pixel
@@ -54,8 +54,7 @@ function toSample(state: FlightState): TelemetrySample {
  * Re-fly a journal and reduce it to a sampled series plus a timeline.
  *
  * The flight is re-simulated rather than recorded live because the debrief may
- * be opened days later from a stored journal, and because the solver's ghost
- * has no live run to record from. One code path, both cases.
+ * be opened days later from a stored journal, long after any live run.
  */
 export function sampleTelemetry(
   config: FlightConfig,

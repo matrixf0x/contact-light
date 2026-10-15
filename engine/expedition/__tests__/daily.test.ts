@@ -164,9 +164,8 @@ describe("dailyExpedition", () => {
     expect(dailyExpeditionAt(now)).toEqual(dailyExpedition(utcDayNumber(now)));
   });
 
-  it("hands out only descents the autopilot has landed", () => {
-    // The expensive one, and the point of the whole module: eight days, each
-    // certified by a full simulated descent.
+  it("hands out only descents that certify", () => {
+    // The point of the whole module: eight days, each one certified.
     for (const day of DAYS) {
       expect(certifyExpedition(ref(day)).feasible).toBe(true);
     }

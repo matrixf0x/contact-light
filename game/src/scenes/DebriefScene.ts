@@ -3,9 +3,8 @@
  *
  * The result screen tells you what happened at the bottom. This tells you
  * where it went wrong, which is almost never at the bottom. Scrub the flight,
- * watch your path against the solver's over the same terrain, read any channel
- * of telemetry from either flight at the same instant, and see the ledger of
- * your run against par line by line.
+ * read any channel of telemetry at the instant you choose, and see the ledger
+ * of your run against par line by line.
  *
  * It is driven entirely by the stored journal, so it works on a run flown five
  * seconds ago and on one flown last week and loaded from the flight log. Both
@@ -23,7 +22,7 @@ import type { TelemetryChannel } from "@engine/replay/telemetry";
 import { TICK_HZ } from "@engine/sim/flight";
 import { flightConfigFor } from "../data/flightConfig";
 import { getMission, type Mission } from "../data/missions";
-import { getGhostSeries, getSolution, parFor } from "../data/solutions";
+import { getSolution, parFor } from "../data/solutions";
 import { ReplayStage } from "../render/ReplayStage";
 import { TelemetryChart } from "../render/TelemetryChart";
 import { backTarget, type BackTarget } from "../ui/navigation";
@@ -56,7 +55,6 @@ export class DebriefScene extends Phaser.Scene {
   private mission!: Mission;
 
   private run!: TelemetrySeries;
-  private ghost: TelemetrySeries | null = null;
   private rating!: RunRating;
   private verified = false;
   private verifyReason = "";
@@ -67,7 +65,6 @@ export class DebriefScene extends Phaser.Scene {
   private playhead = 0;
   private playing = true;
   private channelIndex = 0;
-  private showGhost = true;
 
   private eventText!: Phaser.GameObjects.Text;
   private readonly owned: Phaser.GameObjects.GameObject[] = [];
@@ -84,7 +81,6 @@ export class DebriefScene extends Phaser.Scene {
     this.playhead = 0;
     this.playing = true;
     this.channelIndex = 0;
-    this.showGhost = true;
   }
 
   create(): void {
@@ -117,9 +113,6 @@ export class DebriefScene extends Phaser.Scene {
       maxTicks: this.record.ticks,
     });
 
-    const solution = getSolution(this.mission);
-    this.ghost = solution.feasible ? getGhostSeries(this.mission) : null;
-
     this.rating = rateRun(
       parFor(this.mission),
       {
@@ -148,7 +141,7 @@ export class DebriefScene extends Phaser.Scene {
     this.text(
       48,
       this.scale.height - 46,
-      "← →  scrub    SPACE  play/pause    TAB  channel    G  ghost on/off    R  fly again    ESC  back",
+      "← →  scrub    SPACE  play/pause    TAB  channel    R  fly again    ESC  back",
       12,
       DIM
     );
@@ -168,9 +161,6 @@ export class DebriefScene extends Phaser.Scene {
     });
     keyboard.on("keydown-TAB", () => {
       this.channelIndex = (this.channelIndex + 1) % CHANNEL_ORDER.length;
-    });
-    keyboard.on("keydown-G", () => {
-      this.showGhost = !this.showGhost;
     });
     keyboard.on("keydown-R", () =>
       this.scene.start("Flight", { missionId: this.mission.id, returnTo: this.resumeTo })
@@ -285,18 +275,6 @@ export class DebriefScene extends Phaser.Scene {
       `${solution.missDistance_m.toFixed(1)} m`,
       outcome.missDistance_m <= gear.span_m * 1.5 ? GOOD : INK
     );
-    row(
-      "PEAK DESCENT",
-      `${this.run.maxDescentRate_ms.toFixed(1)} m/s`,
-      this.ghost ? `${this.ghost.maxDescentRate_ms.toFixed(1)} m/s` : "—",
-      INK
-    );
-    row(
-      "TOTAL IMPULSE",
-      `${(this.run.totalImpulse_Ns / 1000).toFixed(1)} kN·s`,
-      this.ghost ? `${(this.ghost.totalImpulse_Ns / 1000).toFixed(1)} kN·s` : "—",
-      INK
-    );
     row("SCORE", `${outcome.score}`, `${solution.parScore}`, GOOD);
 
     y += 8;
@@ -338,22 +316,18 @@ export class DebriefScene extends Phaser.Scene {
     const tick = Math.round(this.playhead);
     const sample = sampleAtTick(this.run, tick);
     if (sample) {
-      this.stage.draw(stageRect, this.run, this.visibleGhost(), sample, this.mission.targetX_m);
+      this.stage.draw(stageRect, this.run, null, sample, this.mission.targetX_m);
     }
 
     this.chart.draw(
       chartRect,
       CHANNEL_ORDER[this.channelIndex] as TelemetryChannel,
       this.run,
-      this.visibleGhost(),
+      null,
       tick
     );
 
     this.eventText.setY(height - 78).setText(this.nearestEvent(tick));
-  }
-
-  private visibleGhost(): TelemetrySeries | null {
-    return this.showGhost ? this.ghost : null;
   }
 
   /** The timeline entry closest to the playhead, or the empty string. */
@@ -387,7 +361,7 @@ export class DebriefScene extends Phaser.Scene {
 
   shutdown(): void {
     const keyboard = this.input.keyboard;
-    for (const key of ["LEFT", "RIGHT", "SPACE", "TAB", "G", "R", "ESC"]) {
+    for (const key of ["LEFT", "RIGHT", "SPACE", "TAB", "R", "ESC"]) {
       keyboard?.off(`keydown-${key}`);
     }
     this.stage?.destroy();

@@ -2,12 +2,19 @@
  * The descent, seen from the side, all of it at once.
  *
  * The flight view shows you where you are. The debrief has to show you where
- * you *went* — the whole path against the terrain, with the solver's path
- * beside it, so the moment the two diverge is a thing you can point at.
+ * you *went* — the whole path against the terrain.
  *
  * Drawn in screen space into a given rectangle, with its own fit-to-bounds
  * transform, so it can share a screen with the telemetry chart without either
  * of them fighting over the camera.
+ *
+ * `ghost` is accepted everywhere below but is always `null` from the current
+ * caller: the comparison trace it used to draw came from a simulated
+ * autopilot (`engine/autopilot/`) flying the mission, which was removed
+ * 2026-10-15. The parameter and the drawing code stay, because the renderer
+ * is otherwise unopinionated about where its second path comes from — a
+ * future "compare to a friend's run" or "compare to a previous attempt"
+ * feature can hand it a real series without touching this file.
  */
 import Phaser from "phaser";
 
@@ -61,8 +68,8 @@ export class ReplayStage {
   /**
    * Redraw for a playhead position.
    *
-   * `ghost` may be null when the solver could not land the mission; the stage
-   * then shows the player's path alone rather than an empty frame.
+   * `ghost` is null from every caller today — see the class doc — and the
+   * stage shows the player's path alone rather than an empty frame.
    */
   draw(
     rect: StageRect,

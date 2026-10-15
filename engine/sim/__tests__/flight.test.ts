@@ -36,12 +36,12 @@ function config(overrides: Partial<FlightConfig> = {}): FlightConfig {
 }
 
 /**
- * A simple closed-loop descent autopilot.
+ * A simple closed-loop descent controller, for driving these tests only.
  *
  * Targets a descent rate that shrinks with altitude, then trims throttle
  * around the hover point. Deliberately naive — it exists to prove the flight
- * model is flyable, not to be the optimal solver (that is `engine/autopilot/`,
- * still to come).
+ * model is flyable under a scripted input, not to be a product feature. There
+ * is no optimal-descent solver in this game; see PLAN.md §3.4.
  */
 function autopilot(flight: Flight, vehicle: Vehicle): FlightInput {
   const s = flight.getState();

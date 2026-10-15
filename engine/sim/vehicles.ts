@@ -11,7 +11,7 @@
  * rather than smoothing it away — see `throttleBands` below.
  */
 
-import { log } from "./physics";
+import { exp, log } from "./physics";
 
 /** Standard gravity, the constant in the Isp-to-mass-flow relation. */
 export const G0 = 9.80665;
@@ -319,10 +319,27 @@ export function massFlowRate(vehicle: Vehicle, thrust_N: number): number {
 /**
  * Ideal delta-v available, m/s — the Tsiolkovsky rocket equation.
  *
- * Used by the mission briefing and by the solver's feasibility check.
+ * Used by the mission briefing and by the expedition feasibility check.
  */
 export function deltaV(vehicle: Vehicle, propellantRemaining_kg: number): number {
   const m0 = vehicle.dryMass_kg + propellantRemaining_kg;
   const m1 = vehicle.dryMass_kg;
   return vehicle.specificImpulse_s * G0 * log(m0 / m1);
+}
+
+/**
+ * Propellant left after spending a given ideal delta-v, kg — the algebraic
+ * inverse of `deltaV`.
+ *
+ * Solves the rocket equation for the final mass and subtracts the dry mass.
+ * Used to turn the closed-form descent in `expedition/descent.ts` into a par
+ * propellant figure without flying anything: `deltaV` asks "how much can a
+ * full tank spend", this asks "how much is left after spending exactly this
+ * much". Clamped at zero rather than going negative when the request exceeds
+ * what a full tank could ever give.
+ */
+export function propellantForDeltaV(vehicle: Vehicle, deltaV_ms: number): number {
+  const m0 = wetMass(vehicle);
+  const m1 = m0 * exp(-deltaV_ms / (vehicle.specificImpulse_s * G0));
+  return Math.max(0, m1 - vehicle.dryMass_kg);
 }

@@ -58,8 +58,9 @@ export class TelemetryChart {
   /**
    * Redraw.
    *
-   * `ghost` is optional: a mission whose solver run is unavailable still gets a
-   * chart of the player's own flight rather than an empty panel.
+   * `ghost` is optional and, from every caller today, always null — see
+   * `ReplayStage`'s class doc for why. Without it the chart is still the
+   * player's own flight rather than an empty panel.
    */
   draw(
     rect: ChartRect,

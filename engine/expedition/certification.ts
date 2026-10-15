@@ -1,23 +1,21 @@
 /**
- * Certification — the solver's verdict on a derived descent.
+ * Certification — the analytic verdict on a derived descent, cached.
  *
- * `suitability.ts` answers in microseconds and is right about physics. It is
- * not, and cannot be, right about *flyability*: whether the guidance law can
- * actually bring this vehicle down on this ground. Nine of the ninety-odd
- * pairings the algebra passes are ones the solver cannot land, and every one
- * of them is the Falcon 9 first stage on a low-gravity body — a twenty-three
- * metre stick whose footprint tolerates five degrees of tilt, on a world where
- * its engine at idle produces thirty times its own weight. Nothing short of
- * flying it finds that.
+ * This used to fly a simulated guidance law (`engine/autopilot/`, removed
+ * 2026-10-15 — see `par.ts`) to catch the handful of pairings where the
+ * algebra says "enough thrust and delta-v" but the vehicle cannot actually be
+ * flown down. That extra check went with the solver it needed. Certification
+ * is now `certifyPairing`'s closed-form verdict, which is deliberately a
+ * superset of what the roster's `assessSuitability` recommends — see
+ * `par.ts` for why those two are not the same question.
  *
- * So the solver is the gate of record, exactly as PLAN.md §8 requires of
- * authored missions: no expedition is offered as the daily until the autopilot
- * has landed it. The certificate is cached because `solveDescent` is a pure
- * function of the config and the config is a pure function of the reference —
- * the same expedition certifies the same way this session and every session.
+ * The function stays named `certifyExpedition` and the certificate stays
+ * cached so every caller — the daily, the outfit screen, the briefing — keeps
+ * working unchanged. It is cheap enough now that the cache exists for
+ * simplicity rather than performance: a map lookup is still less to reason
+ * about at each call site than "is this the first time anyone asked".
  */
-import { solveDescent } from "../autopilot/solver";
-import type { MissionSolution } from "../autopilot/types";
+import { certifyPairing, type MissionCertificate } from "./par";
 import { DEFAULT_FLIGHT_SEED, type FlightConfig } from "../sim/flight";
 import { encodeExpeditionId } from "./identity";
 import { planExpedition } from "./planner";
@@ -46,25 +44,21 @@ export function configForPlan(plan: ExpeditionPlan, seed = DEFAULT_FLIGHT_SEED):
 }
 
 /** Certificates, keyed by expedition id. Deterministic, so never stale. */
-const certificates = new Map<string, MissionSolution>();
+const certificates = new Map<string, MissionCertificate>();
 
-/**
- * Fly the expedition with the autopilot and report what it managed.
- *
- * Costs a full simulated descent — tens of milliseconds, several times over
- * when the solver's retry ladder runs. Call it off the render path.
- */
-export function certifyExpedition(ref: ExpeditionRef): MissionSolution {
+/** Certify the expedition's body/vehicle pairing and report its par. */
+export function certifyExpedition(ref: ExpeditionRef): MissionCertificate {
   const id = encodeExpeditionId(ref);
   const cached = certificates.get(id);
   if (cached) return cached;
 
-  const solution = solveDescent(configForPlan(planExpedition(ref)));
+  const plan = planExpedition(ref);
+  const solution = certifyPairing(plan.body, plan.vehicle);
   certificates.set(id, solution);
   return solution;
 }
 
-/** True once the autopilot has landed this expedition without wrecking it. */
+/** True once this expedition has certified as landable. */
 export function isExpeditionCertified(ref: ExpeditionRef): boolean {
   return certifyExpedition(ref).feasible;
 }

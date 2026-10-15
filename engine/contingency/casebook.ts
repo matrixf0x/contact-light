@@ -13,8 +13,8 @@
  *
  * Nothing in here is a difficulty knob. The tank fraction, the trigger
  * altitude and the duration are all statements about the incident, and the
- * board shows the autopilot's fault-free par beside each one so a case that
- * turns out to be unlandable is visible as such rather than mysterious.
+ * board shows the fault-free par beside each one so a case that turns out to
+ * be unlandable is visible as such rather than mysterious.
  */
 import { getVehicle, type Vehicle } from "../sim/vehicles";
 import { isCommandFault } from "./faults";
@@ -79,11 +79,11 @@ export const CASES: readonly ContingencyCase[] = [
     startAltitude_m: 230,
     startVelocityX_ms: -4,
     startVelocityY_ms: -9,
-    // Four per cent of the descent tank. The autopilot lands this descent with
-    // about fifty kilogrammes left, which at this vehicle's hover flow rate is
-    // in the fifteen-second range — the order of margin Apollo 11 touched down
-    // with. Two per cent is not a harder version of this case, it is one the
-    // solver cannot land at all, and an unlandable case is not a contingency.
+    // Four per cent of the descent tank — par leaves about fifty kilogrammes,
+    // which at this vehicle's hover flow rate is in the fifteen-second range,
+    // the order of margin Apollo 11 touched down with. Two per cent is not a
+    // harder version of this case, it is one that does not certify fault-free
+    // at all, and a case that is not landable is not a contingency.
     propellantFraction: 0.04,
     faults: [
       {
@@ -287,10 +287,12 @@ export const CASES: readonly ContingencyCase[] = [
     seed: 0x43483253,
     site: "Manzinus highlands",
     relief_m: 110,
-    // Smoother than the neighbouring cases on purpose: at 0.5 the pad the
-    // generator picks sits where the autopilot's translation cannot null its
-    // lateral rate in time, and a case the solver cannot land fault-free has
-    // no honest par to put on the board.
+    // Smoother than the neighbouring cases on purpose: this was originally
+    // tuned against a simulated guidance law's lateral-translation limit (the
+    // solver that lived at `engine/autopilot/`, removed 2026-10-15) so the
+    // fault-free descent had somewhere to put down. Certification is terrain-
+    // independent now (see `engine/expedition/par.ts`), so the value is kept
+    // for the terrain it was already generating rather than for feasibility.
     roughness: 0.42,
     startAltitude_m: 300,
     startVelocityX_ms: -5,

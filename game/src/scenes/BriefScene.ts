@@ -3,8 +3,8 @@
  *
  * Everything on this screen comes from somewhere real. The body's numbers are
  * measured; the vehicle's are published; and par, ignition altitude and the
- * difficulty grade come from the solver actually flying the mission before the
- * player does. Nothing here is a designer's estimate.
+ * difficulty grade come from the closed-form descent in `engine/expedition/`
+ * (§3.4 of PLAN.md). Nothing here is a designer's estimate.
  *
  * It exists because a landing is a problem with a known answer, and being told
  * the answer's *shape* — burn at this altitude, expect to spend this much,
@@ -16,7 +16,7 @@ import Phaser from "phaser";
 import { escapeVelocity, terminalVelocity } from "@engine/bodies/environment";
 import { deltaV, wetMass } from "@engine/sim/vehicles";
 import { starGlyphs } from "@engine/mission/rating";
-import type { MissionSolution } from "@engine/autopilot/types";
+import type { MissionCertificate } from "@engine/expedition";
 import { getSolution, isSolved } from "../data/solutions";
 import { getMission, type Mission } from "../data/missions";
 import { bestRunFor } from "../store/flightLog";
@@ -73,10 +73,10 @@ export class BriefScene extends Phaser.Scene {
       return;
     }
 
-    // Solving means flying the whole descent, several times over. That is tens
-    // of milliseconds — invisible once the screen is up, but a black frame if
-    // it ran before the first paint. So say what is happening, then solve on
-    // the next tick.
+    // Certifying is a closed-form calculation now — effectively free — but the
+    // deferral stays: it reads as the screen saying what it is doing rather
+    // than as hidden latency, and a next-tick call still beats running it
+    // before the first paint.
     const waiting = this.text(48, 210, "COMPUTING OPTIMAL DESCENT…", 14, DIM);
     this.time.delayedCall(16, () => {
       const solution = getSolution(m);
@@ -98,8 +98,8 @@ export class BriefScene extends Phaser.Scene {
     });
   }
 
-  /** The part that needs the solver. */
-  private body(solution: MissionSolution): void {
+  /** The part that needs the certificate. */
+  private body(solution: MissionCertificate): void {
     const m = this.mission;
     const width = this.scale.width;
     const leftX = 48;
@@ -173,8 +173,8 @@ export class BriefScene extends Phaser.Scene {
     this.footer(solution);
   }
 
-  /** The solver's answer, which is what makes this screen worth opening. */
-  private solutionPanel(solution: MissionSolution, x: number): void {
+  /** The certified answer, which is what makes this screen worth opening. */
+  private solutionPanel(solution: MissionCertificate, x: number): void {
     let y = 214;
     this.text(x, y - 26, "COMPUTED SOLUTION", 11, DIM);
 
@@ -193,7 +193,7 @@ export class BriefScene extends Phaser.Scene {
       this.text(
         x,
         y + 92,
-        "The autopilot cannot land this. You are welcome to try, but the mission is not shippable in this state.",
+        "The numbers do not close for this pairing. You are welcome to try, but the mission is not shippable in this state.",
         11,
         WARN,
         { wordWrap: { width: Math.min(420, this.scale.width - x - 48) }, lineSpacing: 4 }
@@ -242,7 +242,7 @@ export class BriefScene extends Phaser.Scene {
     }
   }
 
-  private footer(solution: MissionSolution): void {
+  private footer(solution: MissionCertificate): void {
     const height = this.scale.height;
     this.text(
       48,
@@ -302,7 +302,7 @@ export class BriefScene extends Phaser.Scene {
  * Derived from the solution rather than written per mission, so it stays true
  * when a vehicle or a start state changes.
  */
-function whyItIsHard(solution: MissionSolution): string {
+function whyItIsHard(solution: MissionCertificate): string {
   if (solution.margin < 0.08) {
     return "There is almost no propellant margin. Every second of hovering is a second you will not have at the bottom.";
   }

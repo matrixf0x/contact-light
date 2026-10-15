@@ -77,9 +77,10 @@ export function replayFlight(
 /**
  * Summarise a replayed flight.
  *
- * `parPropellantRemaining_kg` comes from the autopilot solver, so the score's
- * fuel term measures the pilot against the optimal burn on this exact mission
- * rather than against a constant that happens to suit Luna.
+ * `parPropellantRemaining_kg` comes from `engine/expedition/par.ts`, so the
+ * score's fuel term measures the pilot against the ideal closed-form descent
+ * on this exact mission rather than against a constant that happens to suit
+ * Luna.
  */
 export function summarise(
   replay: ReplayedFlight,
@@ -254,9 +255,9 @@ function figure(value: number, digits: number): string {
  * numbers it carried.
  *
  * `parPropellantRemaining_kg` is optional because it is not in the record and
- * not derivable from it: it comes from the solver, and only a caller that can
- * reach the solver for this mission has it. Supply it and the score is checked
- * too, which is the field a submission would be lying about.
+ * not derivable from it: it comes from `engine/expedition/par.ts`, and only a
+ * caller that can certify this mission has it. Supply it and the score is
+ * checked too, which is the field a submission would be lying about.
  */
 export function verifyRecord(
   config: FlightConfig,
