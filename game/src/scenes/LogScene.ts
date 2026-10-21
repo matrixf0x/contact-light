@@ -269,7 +269,7 @@ export class LogScene extends Phaser.Scene {
   private deleteSelected(): void {
     const record = this.records[this.selected];
     if (!record) return;
-    removeRun(record.finalHash);
+    removeRun(record.finalHash, record.recordedAt_ms);
     this.scene.restart();
   }
 

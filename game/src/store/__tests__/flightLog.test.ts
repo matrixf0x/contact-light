@@ -137,6 +137,30 @@ describe("listRuns, backed by localStorage", () => {
   });
 });
 
+describe("removeRun", () => {
+  /**
+   * Two distinct attempts can land on the identical tick hash: the sim is a
+   * pure function of (config, inputs), so a pilot who flies the same mission
+   * twice without touching a control gets the same crash both times, byte for
+   * byte. The flight log still shows two separate rows — different
+   * `recordedAt_ms` — and deleting one of them must not reach into storage and
+   * remove its twin as well, which is what matching on `finalHash` alone does.
+   */
+  it("removes only the attempt the player selected, not every run that hashes the same", () => {
+    const storage = fakeStorage();
+    const store = loadStore(storage);
+
+    store.saveRun(record({ finalHash: "deadbeef", recordedAt_ms: 1_000 }));
+    store.saveRun(record({ finalHash: "deadbeef", recordedAt_ms: 2_000 }));
+
+    store.removeRun("deadbeef", 1_000);
+
+    const remaining = store.listRuns();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]?.recordedAt_ms).toBe(2_000);
+  });
+});
+
 describe("listRuns, with no storage at all", () => {
   it("keeps the session's runs in memory", () => {
     const store = loadStore(null);

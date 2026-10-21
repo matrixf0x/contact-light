@@ -181,10 +181,22 @@ export function saveRun(record: FlightRecord): FlightRecord[] {
   return kept;
 }
 
-/** Remove one run by its hash. Returns true when something was removed. */
-export function removeRun(finalHash: string): boolean {
+/**
+ * Remove one run. Returns true when something was removed.
+ *
+ * Identified by hash *and* recording time, not the hash alone. The sim is a
+ * pure function of (config, inputs), so two separate attempts — different
+ * `recordedAt_ms`, two distinct rows in the log — land on the identical tick
+ * hash whenever a pilot flies the same mission the same way twice, which is
+ * exactly what a motionless tutorial crash does. Matching on `finalHash` by
+ * itself used to delete every run that shared it, not just the one the player
+ * selected.
+ */
+export function removeRun(finalHash: string, recordedAt_ms: number): boolean {
   const kept = read();
-  const remaining = kept.filter((record) => record.finalHash !== finalHash);
+  const remaining = kept.filter(
+    (record) => !(record.finalHash === finalHash && record.recordedAt_ms === recordedAt_ms)
+  );
   if (remaining.length === kept.length) return false;
   write(remaining);
   return true;
