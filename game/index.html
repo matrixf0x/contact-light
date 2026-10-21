@@ -4,14 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Contact Light</title>
+    <meta name="description" content="Contact Light: a hand-flown landing simulator across the real solar system. Real gravity, real atmospheres, real spacecraft mass. Free to play in your browser." />
     <style>
       html, body { margin: 0; padding: 0; background: #05070c; overflow: hidden; height: 100%; }
       #game { width: 100vw; height: 100vh; }
       canvas { display: block; }
+      #more-games {
+        position: fixed;
+        right: 10px;
+        bottom: 8px;
+        z-index: 10;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: #5d6b82;
+        text-decoration: none;
+        letter-spacing: 0.02em;
+        opacity: 0.75;
+        transition: opacity 0.15s ease;
+      }
+      #more-games:hover { opacity: 1; color: #aab6c8; }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <a id="more-games" href="https://arcade.ereboslab.com" rel="noopener">more free games &#8594; Erebos Arcade</a>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
