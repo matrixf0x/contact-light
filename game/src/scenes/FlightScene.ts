@@ -18,6 +18,7 @@ import { getSolution } from "../data/solutions";
 import { saveRun } from "../store/flightLog";
 import { recordStanding } from "../store/contingencyLog";
 import { Controls } from "../input/Controls";
+import { audio } from "../audio/AudioEngine";
 import { Annunciator } from "../render/Annunciator";
 import { Hud } from "../render/Hud";
 import { LanderView } from "../render/LanderView";
@@ -81,6 +82,8 @@ export class FlightScene extends Phaser.Scene {
   private metresToPixels = SCALE_MIN;
   /** Journal of every input, which is all a replay needs. */
   private readonly journal: FlightInput[] = [];
+  /** Last tick's rotate command, so a new RCS puff plays only on the edge. */
+  private lastRotate: -1 | 0 | 1 = 0;
 
   constructor() {
     super({ key: "Flight" });
@@ -103,7 +106,15 @@ export class FlightScene extends Phaser.Scene {
     // stored journal replays to a different hash.
     this.journal.length = 0;
     this.finished = false;
+    this.lastRotate = 0;
     this.flight = new Flight(flightConfigFor(m));
+
+    // A keydown/pointerdown always got the player here (menu, briefing, atlas
+    // or a restart), so this is a real user gesture every time — safe to
+    // (re)start the audio context from, and cheap to call when it is already
+    // running.
+    audio.unlock();
+    audio.resetFaultMemory();
 
     this.starfield = new Starfield(this, m.body, 7);
     this.terrainView = new TerrainView(this, m.terrain, m.body);
@@ -167,6 +178,20 @@ export class FlightScene extends Phaser.Scene {
     if (this.finished) return;
     this.finished = true;
 
+    const endState = this.flight.getState();
+    if (endState.status !== "flying") {
+      audio.playTouchdown(
+        endState.landing?.grade ?? "none",
+        endState.touchdown?.verticalSpeed_ms ?? 0,
+        endState.density_kgm3
+      );
+    } else {
+      // The flight is still airborne — a contingency's abort ended it, not a
+      // touchdown. The report screen plays its own outcome stinger.
+      audio.stopThrust();
+    }
+    audio.setMasterAlarm(false);
+
     const mission = this.mission;
     const solution = getSolution(mission);
     const record = recordRun(
@@ -226,6 +251,14 @@ export class FlightScene extends Phaser.Scene {
         ? this.contingency.command(pilot, flight.getState())
         : pilot;
       this.journal.push(input);
+
+      // RCS reads as a puff of attitude thrusters, not a drone, so it only
+      // fires on the edge into a new rotation command — holding the key
+      // down is one jet firing continuously in the sim, not a hundred puffs
+      // a second at 120 Hz.
+      if (input.rotate !== 0 && input.rotate !== this.lastRotate) audio.rcsPuff();
+      this.lastRotate = input.rotate;
+
       flight.step(input);
       this.accumulator -= DT;
       ticks += 1;
@@ -299,14 +332,19 @@ export class FlightScene extends Phaser.Scene {
       this.contingency?.instruments() ?? null
     );
 
+    audio.setThrust(state.throttle, state.density_kgm3);
+
     if (this.contingency && this.annunciator) {
+      const panel = this.contingency.annunciator();
       this.annunciator.update(
-        this.contingency.annunciator(),
+        panel,
         this.contingency.abortStatus(),
         this.contingency.abortDeclared(),
         state.time_s,
         width
       );
+      audio.setMasterAlarm(panel.masterAlarm);
+      audio.noteActiveFaultIds(panel.lights.map((light) => light.id));
     }
   }
 
@@ -362,6 +400,11 @@ export class FlightScene extends Phaser.Scene {
   }
 
   shutdown(): void {
+    // A restart or an ESC back to the menu leaves mid-flight, with the engine
+    // bed and possibly the master alarm still running — without this they
+    // would keep sounding under whatever scene comes next.
+    audio.stopThrust();
+    audio.setMasterAlarm(false);
     this.input.keyboard?.off("keydown-J");
     this.input.keyboard?.off("keydown-K");
     this.annunciator?.destroy();

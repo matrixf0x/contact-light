@@ -17,6 +17,7 @@ import Phaser from "phaser";
 import type { ContingencyResult } from "@engine/contingency";
 import { getCase } from "@engine/contingency";
 import type { FlightRecord } from "@engine/replay/types";
+import { audio } from "../audio/AudioEngine";
 import { FaultStrip, type StripMarker } from "../render/FaultStrip";
 import { getMission, type Mission } from "../data/missions";
 import { standingFor } from "../store/contingencyLog";
@@ -74,6 +75,8 @@ export class ContingencyReportScene extends Phaser.Scene {
     const entry = getCase(result.caseId);
     const width = this.scale.width;
     const height = this.scale.height;
+
+    audio.playContingencyOutcome(result.outcome);
 
     this.text(48, 40, OUTCOME_LABELS[result.outcome], 32, outcomeColor(result.outcome))
       .setLetterSpacing(4);

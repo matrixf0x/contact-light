@@ -16,6 +16,7 @@ import Phaser from "phaser";
 
 import { rateRun, starGlyphs } from "@engine/mission/rating";
 import type { FlightRecord } from "@engine/replay/types";
+import { audio } from "../audio/AudioEngine";
 import { getMission, type Mission } from "../data/missions";
 import { getSolution, parFor } from "../data/solutions";
 import { runsForMission } from "../store/flightLog";
@@ -63,6 +64,8 @@ export class ResultScene extends Phaser.Scene {
 
     const crashed = outcome.grade === "crash" || outcome.grade === "none";
     const hard = outcome.grade === "hard";
+
+    audio.playOutcome(outcome.grade);
 
     const rating = rateRun(
       parFor(this.mission),

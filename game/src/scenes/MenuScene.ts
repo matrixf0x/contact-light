@@ -11,6 +11,7 @@ import { escapeVelocity } from "@engine/bodies/environment";
 import { CASES } from "@engine/contingency";
 import { surveyCatalogue } from "@engine/expedition";
 import { starGlyphs, rateRun } from "@engine/mission/rating";
+import { audio } from "../audio/AudioEngine";
 import { MISSIONS, type Mission } from "../data/missions";
 import { isSolved, parFor } from "../data/solutions";
 import { bestRunFor, listRuns } from "../store/flightLog";
@@ -101,7 +102,10 @@ export class MenuScene extends Phaser.Scene {
         Phaser.Geom.Rectangle.Contains
       );
       container.on("pointerover", () => this.select(index));
-      container.on("pointerdown", () => this.launch());
+      container.on("pointerdown", () => {
+        audio.unlock();
+        this.launch();
+      });
 
       this.rows.push(container);
     });
@@ -116,7 +120,11 @@ export class MenuScene extends Phaser.Scene {
       color: ACCENT,
     });
     atlasTitle.setInteractive({ useHandCursor: true });
-    atlasTitle.on("pointerdown", () => this.scene.start("Atlas"));
+    atlasTitle.on("pointerdown", () => {
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Atlas");
+    });
 
     this.add.text(48, atlasY + 24, this.atlasLine(), {
       fontFamily: FONT,
@@ -136,7 +144,11 @@ export class MenuScene extends Phaser.Scene {
       color: WARN,
     });
     boardTitle.setInteractive({ useHandCursor: true });
-    boardTitle.on("pointerdown", () => this.scene.start("Contingency"));
+    boardTitle.on("pointerdown", () => {
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Contingency");
+    });
 
     this.add.text(48, boardY + 24, this.contingencyLine(), {
       fontFamily: FONT,
@@ -162,13 +174,37 @@ export class MenuScene extends Phaser.Scene {
     );
 
     const keyboard = this.input.keyboard!;
-    keyboard.on("keydown-DOWN", () => this.select(this.selected + 1));
-    keyboard.on("keydown-UP", () => this.select(this.selected - 1));
-    keyboard.on("keydown-ENTER", () => this.launch());
-    keyboard.on("keydown-SPACE", () => this.launch());
-    keyboard.on("keydown-A", () => this.scene.start("Atlas"));
-    keyboard.on("keydown-C", () => this.scene.start("Contingency"));
-    keyboard.on("keydown-L", () => this.scene.start("Log"));
+    keyboard.on("keydown-DOWN", () => {
+      audio.unlock();
+      this.select(this.selected + 1);
+    });
+    keyboard.on("keydown-UP", () => {
+      audio.unlock();
+      this.select(this.selected - 1);
+    });
+    keyboard.on("keydown-ENTER", () => {
+      audio.unlock();
+      this.launch();
+    });
+    keyboard.on("keydown-SPACE", () => {
+      audio.unlock();
+      this.launch();
+    });
+    keyboard.on("keydown-A", () => {
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Atlas");
+    });
+    keyboard.on("keydown-C", () => {
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Contingency");
+    });
+    keyboard.on("keydown-L", () => {
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Log");
+    });
 
     this.select(0);
   }
@@ -252,6 +288,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private launch(): void {
+    audio.playClick();
     this.scene.start("Brief", { missionId: MISSIONS[this.selected]!.id });
   }
 
