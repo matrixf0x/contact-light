@@ -290,6 +290,24 @@ class FlightAudioEngine {
   }
 
   // -----------------------------------------------------------------------
+  // Burn-now callout — one shot, fired the instant a coasting descent passes
+  // the solver's ignition point without the pilot having throttled up yet.
+  // Distinct from the caution chime (which flags a new fault lamp) and from
+  // the master alarm (which latches for the rest of the descent): this is a
+  // single confident two-tone cue, closer to a flight-director "ignition"
+  // call than a warning, because arriving here is the plan working, not a
+  // fault.
+  // -----------------------------------------------------------------------
+
+  playIgnitionCallout(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    const now = ctx.currentTime;
+    this.blip(392, now, 0.1, 0.24);
+    this.blip(587, now + 0.1, 0.18, 0.28);
+  }
+
+  // -----------------------------------------------------------------------
   // Touchdown / crash impact.
   // -----------------------------------------------------------------------
 

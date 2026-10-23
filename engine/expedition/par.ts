@@ -67,6 +67,10 @@ export interface MissionCertificate {
   readonly missDistance_m: number;
   /** Altitude the braking burn must begin at, m. */
   readonly ignitionAltitude_m: number;
+  /** Vertical speed the braking burn must begin at, m/s (magnitude). Read by
+   * the live flight HUD's burn-now cue alongside `ignitionAltitude_m` — see
+   * `FlightScene.updateBurnNow`. */
+  readonly ignitionSpeed_ms: number;
   /** Ideal delta-v the descent spends, m/s. */
   readonly deltaVUsed_ms: number;
   /** Propellant left as a fraction of the tank, 0-1. The difficulty metric. */
@@ -91,6 +95,7 @@ const INFEASIBLE: Omit<MissionCertificate, "failure"> = {
   parScore: 0,
   missDistance_m: 0,
   ignitionAltitude_m: Infinity,
+  ignitionSpeed_ms: 0,
   deltaVUsed_ms: 0,
   margin: 0,
   difficulty: "knife-edge",
@@ -150,6 +155,7 @@ export function certifyPairing(body: CelestialBody, vehicle: Vehicle): MissionCe
     parScore,
     missDistance_m: 0,
     ignitionAltitude_m: descent.ignitionAltitude_m,
+    ignitionSpeed_ms: descent.ignitionSpeed_ms,
     deltaVUsed_ms: descent.deltaVRequired_ms,
     margin,
     difficulty: gradeDifficulty(margin),

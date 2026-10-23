@@ -31,6 +31,7 @@ export class Hud {
   private readonly labels: Record<string, Phaser.GameObjects.Text> = {};
   private readonly gauges: Phaser.GameObjects.Graphics;
   private readonly siteText: Phaser.GameObjects.Text;
+  private readonly burnNowBanner: Phaser.GameObjects.Text;
 
   constructor(scene: Phaser.Scene, vehicle: Vehicle, body: CelestialBody, site: string) {
     this.scene = scene;
@@ -72,6 +73,24 @@ export class Hud {
     mk("offsetLabel", 24, 288, 11, DIM).setText("RANGE TO PAD");
     mk("offset", 24, 302, 20, INK);
 
+    mk("igniteLabel", 24, 342, 11, DIM).setText("IGNITION ALTITUDE");
+    mk("ignite", 24, 356, 20, INK);
+
+    // The flashing "begin braking" cue — hidden (empty text) until
+    // `updateBurnNow` says the solver's ignition point has passed under a
+    // still-coasting vehicle. Centred so it reads the same as a cockpit
+    // caution banner rather than another numbered readout.
+    this.burnNowBanner = scene.add
+      .text(0, 28, "", {
+        fontFamily: FONT,
+        fontSize: "22px",
+        fontStyle: "bold",
+        color: BAD,
+      })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(102);
+
     this.siteText = scene.add
       .text(24, 0, "", { fontFamily: FONT, fontSize: "12px", color: DIM })
       .setScrollFactor(0)
@@ -96,7 +115,9 @@ export class Hud {
     missDistance_m: number,
     width: number,
     height: number,
-    faults: InstrumentFaults | null = null
+    faults: InstrumentFaults | null = null,
+    ignitionAltitude_m: number = Infinity,
+    burnNow: boolean = false
   ): void {
     const gear = this.vehicle.gear;
 
@@ -153,6 +174,29 @@ export class Hud {
 
     this.labels.offset!.setText(`${missDistance_m.toFixed(0)} m`);
     this.labels.offset!.setColor(missDistance_m < gear.span_m ? GOOD : INK);
+
+    // Ignition altitude — the solver's braking point, briefed before launch
+    // and held live on the panel here so a pilot does not have to memorise a
+    // number and watch the altimeter count down to it by hand. Approaching
+    // (within 1.5x, still above it) reads amber; past it unburned reads red
+    // and the banner below takes over.
+    const hasIgnition = isFinite(ignitionAltitude_m);
+    this.labels.ignite!.setText(hasIgnition ? `${ignitionAltitude_m.toFixed(0)} m` : "—");
+    this.labels.ignite!.setColor(
+      burnNow ? BAD : hasIgnition && state.altitude_m <= ignitionAltitude_m * 1.5 ? WARN : INK
+    );
+
+    this.burnNowBanner.setX(width / 2);
+    if (burnNow) {
+      // A fast, deliberate flash — distinct from the Annunciator's slower
+      // master-caution cadence, because this is a one-time cue to act, not a
+      // latched fault to acknowledge.
+      this.burnNowBanner.setText(
+        Math.sin(state.time_s * 2 * Math.PI * 3) > 0 ? "IGNITE — BEGIN BRAKING BURN" : ""
+      );
+    } else {
+      this.burnNowBanner.setText("");
+    }
 
     this.drawGauges(state, width, height);
   }
@@ -225,6 +269,7 @@ export class Hud {
   destroy(): void {
     this.gauges.destroy();
     this.siteText.destroy();
+    this.burnNowBanner.destroy();
     for (const label of Object.values(this.labels)) label.destroy();
   }
 }

@@ -74,6 +74,21 @@ export class FlightScene extends Phaser.Scene {
   private contingency: ContingencyRun | null = null;
   private annunciator: Annunciator | null = null;
 
+  /**
+   * The solver's braking-ignition altitude for this mission, m above the
+   * landing site — the third of the three HUD guides PLAN.md §5 calls for,
+   * alongside the velocity vector and the predicted impact point below.
+   * `Infinity` on an uncertified pairing or during a contingency: a faulted
+   * instrument panel already has its own idea of what the pilot should
+   * trust, and a second, unrelated cue fighting it for attention is the
+   * wrong lesson for a case built to teach the annunciator.
+   */
+  private ignitionAltitude_m = Infinity;
+  /** True while the vehicle is coasting past that altitude unburned. */
+  private burnNowActive = false;
+  /** Fires the callout once per descent rather than every frame it is true. */
+  private burnNowCalled = false;
+
   /** Set once the run has been stored, so it cannot be stored twice. */
   private finished = false;
 
@@ -107,7 +122,15 @@ export class FlightScene extends Phaser.Scene {
     this.journal.length = 0;
     this.finished = false;
     this.lastRotate = 0;
+    this.burnNowActive = false;
+    this.burnNowCalled = false;
     this.flight = new Flight(flightConfigFor(m));
+
+    // Certifying costs nothing here — the outfit screen or the briefing that
+    // sent the pilot to this scene has always already solved this mission,
+    // so `getSolution` is a cache hit, not a fresh descent. A contingency
+    // runs its own fault-teaching cue set instead (see the field doc).
+    this.ignitionAltitude_m = this.contingencyCase ? Infinity : getSolution(m).ignitionAltitude_m;
 
     // A keydown/pointerdown always got the player here (menu, briefing, atlas
     // or a restart), so this is a real user gesture every time — safe to
@@ -309,6 +332,7 @@ export class FlightScene extends Phaser.Scene {
       0
     );
     this.drawGuides(state, landerWorldX, landerWorldY, scale);
+    this.updateBurnNow(state);
 
     this.landerView.draw(
       landerWorldX,
@@ -329,7 +353,9 @@ export class FlightScene extends Phaser.Scene {
       this.flight.distanceFromTarget_m(),
       width,
       height,
-      this.contingency?.instruments() ?? null
+      this.contingency?.instruments() ?? null,
+      this.ignitionAltitude_m,
+      this.burnNowActive
     );
 
     audio.setThrust(state.throttle, state.density_kgm3);
@@ -397,6 +423,33 @@ export class FlightScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  /**
+   * The burn-now cue: active while the vehicle is still coasting — throttle
+   * under 12%, genuinely falling rather than drifting — at or below the
+   * altitude the solver says the braking burn has to start at. One-shot
+   * audio, continuous (flashing) visual, both read from `burnNowActive` /
+   * `burnNowCalled` so a pilot who is already burning, or who flew this
+   * mission a tick too fast for the par line to mean anything, never hears
+   * or sees it at all.
+   */
+  private updateBurnNow(state: FlightState): void {
+    if (state.status !== "flying") {
+      this.burnNowActive = false;
+      return;
+    }
+
+    const pastIgnition = state.altitude_m <= this.ignitionAltitude_m;
+    const stillCoasting = state.throttle < 0.12;
+    const descending = state.velocityY_ms < -0.2;
+    const active = pastIgnition && stillCoasting && descending;
+
+    if (active && !this.burnNowCalled) {
+      audio.playIgnitionCallout();
+      this.burnNowCalled = true;
+    }
+    this.burnNowActive = active;
   }
 
   shutdown(): void {
