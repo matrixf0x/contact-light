@@ -11,6 +11,7 @@ import Phaser from "phaser";
 import { Flight, DT, TICK_HZ, type FlightInput, type FlightState } from "@engine/sim/flight";
 import { ContingencyRun, type ContingencyCase } from "@engine/contingency";
 import { recordRun } from "@engine/replay/record";
+import { scoreSurvey, type SurveyLeg } from "@engine/mission/survey";
 import { elevationAt } from "@engine/terrain/profile";
 import { flightConfigFor } from "../data/flightConfig";
 import { contingencyCaseFor } from "../data/contingencies";
@@ -88,6 +89,15 @@ export class FlightScene extends Phaser.Scene {
   private burnNowActive = false;
   /** Fires the callout once per descent rather than every frame it is true. */
   private burnNowCalled = false;
+  /**
+   * True once a survey has moved past its first pad.
+   *
+   * `ignitionAltitude_m` only ever covers leg one — the solver certified a
+   * single descent to the briefing's pad, not whatever hop comes after it —
+   * so the cue is retired for the rest of the route rather than left reading
+   * a number that no longer means anything.
+   */
+  private pastFirstLeg = false;
 
   /** Set once the run has been stored, so it cannot be stored twice. */
   private finished = false;
@@ -124,6 +134,7 @@ export class FlightScene extends Phaser.Scene {
     this.lastRotate = 0;
     this.burnNowActive = false;
     this.burnNowCalled = false;
+    this.pastFirstLeg = false;
     this.flight = new Flight(flightConfigFor(m));
 
     // Certifying costs nothing here — the outfit screen or the briefing that
@@ -230,6 +241,24 @@ export class FlightScene extends Phaser.Scene {
     );
     saveRun(record);
 
+    // A survey's legs are read straight from the live `Flight`, the same
+    // source `endState` above already came from — not re-derived from the
+    // stored record, which only ever carries the single final `landing` the
+    // way an ordinary mission needs it to.
+    const waypoints = mission.surveyWaypoints;
+    const surveyResult =
+      waypoints && waypoints.length > 1
+        ? scoreSurvey(
+            this.flight.surveyLegs().map(
+              (leg, i): SurveyLeg => ({ ...leg, waypointName: waypoints[i]?.name ?? "" })
+            ),
+            waypoints.length,
+            this.flight.propellantUsed_kg(),
+            mission.vehicle.propellantMass_kg,
+            mission.vehicle.gear
+          )
+        : null;
+
     const contingency = this.contingency;
     if (contingency) {
       const result = contingency.result(this.flight.getState());
@@ -246,7 +275,12 @@ export class FlightScene extends Phaser.Scene {
       return;
     }
 
-    this.scene.start("Result", { missionId: mission.id, record, returnTo: this.returnTo });
+    this.scene.start("Result", {
+      missionId: mission.id,
+      record,
+      returnTo: this.returnTo,
+      surveyResult,
+    });
   }
 
   /**
@@ -324,13 +358,28 @@ export class FlightScene extends Phaser.Scene {
     this.terrainView.draw(camera, scale, 0);
 
     this.overlay.clear();
-    this.terrainView.drawPad(
-      this.overlay,
-      this.mission.targetX_m,
-      this.mission.vehicle.gear.span_m * 2.4,
-      scale,
-      0
-    );
+    const currentTargetX_m = this.flight.currentTargetX_m();
+    if (this.mission.surveyWaypoints && currentTargetX_m !== this.mission.targetX_m) {
+      this.pastFirstLeg = true;
+    }
+    const padSpan = this.mission.vehicle.gear.span_m * 2.4;
+    if (this.mission.surveyWaypoints) {
+      // Every stop on the route is drawn — dimmed unless it is the one
+      // actually being flown to right now — so the whole survey reads on the
+      // terrain at a glance instead of only ever showing one pad at a time.
+      for (const waypoint of this.mission.surveyWaypoints) {
+        this.terrainView.drawPad(
+          this.overlay,
+          waypoint.targetX_m,
+          padSpan,
+          scale,
+          0,
+          waypoint.targetX_m === currentTargetX_m
+        );
+      }
+    } else {
+      this.terrainView.drawPad(this.overlay, currentTargetX_m, padSpan, scale, 0);
+    }
     this.drawGuides(state, landerWorldX, landerWorldY, scale);
     this.updateBurnNow(state);
 
@@ -355,7 +404,8 @@ export class FlightScene extends Phaser.Scene {
       height,
       this.contingency?.instruments() ?? null,
       this.ignitionAltitude_m,
-      this.burnNowActive
+      this.burnNowActive,
+      this.surveyProgress(currentTargetX_m)
     );
 
     audio.setThrust(state.throttle, state.density_kgm3);
@@ -435,7 +485,7 @@ export class FlightScene extends Phaser.Scene {
    * or sees it at all.
    */
   private updateBurnNow(state: FlightState): void {
-    if (state.status !== "flying") {
+    if (state.status !== "flying" || this.pastFirstLeg) {
       this.burnNowActive = false;
       return;
     }
@@ -450,6 +500,17 @@ export class FlightScene extends Phaser.Scene {
       this.burnNowCalled = true;
     }
     this.burnNowActive = active;
+  }
+
+  /** Which stop of a survey is active right now, for the HUD. Null off-survey. */
+  private surveyProgress(
+    currentTargetX_m: number
+  ): { readonly index: number; readonly total: number; readonly name: string } | null {
+    const waypoints = this.mission.surveyWaypoints;
+    if (!waypoints) return null;
+    const i = waypoints.findIndex((w) => w.targetX_m === currentTargetX_m);
+    const waypoint = waypoints[i < 0 ? 0 : i];
+    return { index: (i < 0 ? 0 : i) + 1, total: waypoints.length, name: waypoint!.name };
   }
 
   shutdown(): void {

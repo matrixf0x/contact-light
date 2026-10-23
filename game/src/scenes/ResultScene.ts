@@ -15,6 +15,7 @@
 import Phaser from "phaser";
 
 import { rateRun, starGlyphs } from "@engine/mission/rating";
+import type { SurveyResult } from "@engine/mission/survey";
 import type { FlightRecord } from "@engine/replay/types";
 import { audio } from "../audio/AudioEngine";
 import { getMission, type Mission } from "../data/missions";
@@ -29,6 +30,8 @@ interface ResultData {
   readonly record: FlightRecord;
   /** The screen this descent was started from. See ../ui/navigation. */
   readonly returnTo?: string;
+  /** Set only for a survey mission — the whole route's breakdown, not just the final pad's. */
+  readonly surveyResult?: SurveyResult | null;
 }
 
 export class ResultScene extends Phaser.Scene {
@@ -79,8 +82,34 @@ export class ResultScene extends Phaser.Scene {
       gear
     );
 
-    const headline = crashed ? "VEHICLE LOST" : hard ? "HARD LANDING" : "CONTACT LIGHT";
-    const headlineColor = crashed ? BAD : hard ? WARN : GOOD;
+    const survey = this.result.surveyResult;
+
+    // A survey's headline is about the whole route, not just how the final
+    // pad went — `rating`'s stars below are computed against a single-pad
+    // par that assumes the vehicle started this leg from the mission's
+    // original launch point, which is only true for a plain `land` mission.
+    const headline = survey
+      ? survey.crashed
+        ? "SURVEY LOST"
+        : survey.completedWaypoints === survey.totalWaypoints
+          ? "SURVEY COMPLETE"
+          : "SURVEY CUT SHORT"
+      : crashed
+        ? "VEHICLE LOST"
+        : hard
+          ? "HARD LANDING"
+          : "CONTACT LIGHT";
+    const headlineColor = survey
+      ? survey.crashed
+        ? BAD
+        : survey.completedWaypoints === survey.totalWaypoints
+          ? GOOD
+          : WARN
+      : crashed
+        ? BAD
+        : hard
+          ? WARN
+          : GOOD;
 
     this.add
       .text(48, 56, headline, { fontFamily: FONT, fontSize: "40px", color: headlineColor })
@@ -92,11 +121,19 @@ export class ResultScene extends Phaser.Scene {
       color: DIM,
     });
 
-    this.add.text(340, 62, `${starGlyphs(rating.stars)}  ${rating.label}`, {
-      fontFamily: FONT,
-      fontSize: "20px",
-      color: headlineColor,
-    });
+    if (survey) {
+      this.add.text(340, 62, `${survey.score}`, {
+        fontFamily: FONT,
+        fontSize: "20px",
+        color: headlineColor,
+      });
+    } else {
+      this.add.text(340, 62, `${starGlyphs(rating.stars)}  ${rating.label}`, {
+        fontFamily: FONT,
+        fontSize: "20px",
+        color: headlineColor,
+      });
+    }
 
     let y = 160;
     const line = (label: string, value: string, color = INK): void => {
@@ -125,47 +162,60 @@ export class ResultScene extends Phaser.Scene {
       line("OUTCOME", "did not reach the surface", WARN);
     }
 
-    line("DESCENT TIME", `${clock(outcome.time_s)}    par ${clock(solution.parTime_s)}`);
-    line(
-      "PROPELLANT USED",
-      `${outcome.propellantUsed_kg.toFixed(0)} kg of ${this.mission.vehicle.propellantMass_kg}`
-    );
-    line(
-      "PROPELLANT LEFT",
-      `${outcome.propellantRemaining_kg.toFixed(0)} kg    par ${solution.parPropellantRemaining_kg.toFixed(0)} kg`,
-      rating.fuelRatio >= 0.8 ? GOOD : outcome.propellantRemaining_kg > 0 ? INK : BAD
-    );
-    line(
-      "RANGE FROM PAD",
-      `${outcome.missDistance_m.toFixed(1)} m`,
-      outcome.missDistance_m < gear.span_m ? GOOD : INK
-    );
+    if (survey) {
+      // A survey has no single-pad par to measure against — the tank is
+      // shared across every hop, so "par propellant for this pad" would
+      // compare a multi-stop route against a number that only ever meant one
+      // landing. The whole-route breakdown below replaces it.
+      y = this.renderSurveyBreakdown(survey, y, headlineColor);
+    } else {
+      line("DESCENT TIME", `${clock(outcome.time_s)}    par ${clock(solution.parTime_s)}`);
+      line(
+        "PROPELLANT USED",
+        `${outcome.propellantUsed_kg.toFixed(0)} kg of ${this.mission.vehicle.propellantMass_kg}`
+      );
+      line(
+        "PROPELLANT LEFT",
+        `${outcome.propellantRemaining_kg.toFixed(0)} kg    par ${solution.parPropellantRemaining_kg.toFixed(0)} kg`,
+        rating.fuelRatio >= 0.8 ? GOOD : outcome.propellantRemaining_kg > 0 ? INK : BAD
+      );
+      line(
+        "RANGE FROM PAD",
+        `${outcome.missDistance_m.toFixed(1)} m`,
+        outcome.missDistance_m < gear.span_m ? GOOD : INK
+      );
 
-    y += 12;
-    this.add.text(48, y, "SCORE", { fontFamily: FONT, fontSize: "12px", color: DIM });
-    this.add.text(260, y - 8, `${outcome.score}`, {
-      fontFamily: FONT,
-      fontSize: "28px",
-      color: headlineColor,
-    });
-    this.add.text(360, y + 2, `par ${solution.parScore}`, {
-      fontFamily: FONT,
-      fontSize: "13px",
-      color: DIM,
-    });
-    y += 50;
+      y += 12;
+      this.add.text(48, y, "SCORE", { fontFamily: FONT, fontSize: "12px", color: DIM });
+      this.add.text(260, y - 8, `${outcome.score}`, {
+        fontFamily: FONT,
+        fontSize: "28px",
+        color: headlineColor,
+      });
+      this.add.text(360, y + 2, `par ${solution.parScore}`, {
+        fontFamily: FONT,
+        fontSize: "13px",
+        color: DIM,
+      });
+      y += 50;
+    }
 
     // What is standing between this run and the next star, in the units the
-    // pilot was reading during the descent.
-    for (const note of rating.notes) {
-      this.add.text(48, y, note, {
-        fontFamily: FONT,
-        fontSize: "12px",
-        color: rating.stars === 3 ? GOOD : DIM,
-        wordWrap: { width: Math.min(760, this.scale.width - 96) },
-        lineSpacing: 3,
-      });
-      y += note.length > 84 ? 34 : 20;
+    // pilot was reading during the descent. Not shown for a survey — the
+    // star rating above is still computed from the final leg alone, so its
+    // notes would be read as advice about the whole route when they are
+    // really only about the last pad of it.
+    if (!survey) {
+      for (const note of rating.notes) {
+        this.add.text(48, y, note, {
+          fontFamily: FONT,
+          fontSize: "12px",
+          color: rating.stars === 3 ? GOOD : DIM,
+          wordWrap: { width: Math.min(760, this.scale.width - 96) },
+          lineSpacing: 3,
+        });
+        y += note.length > 84 ? 34 : 20;
+      }
     }
 
     const flights = runsForMission(this.mission.id).length;
@@ -198,6 +248,66 @@ export class ResultScene extends Phaser.Scene {
       })
     );
     keyboard.on("keydown-ESC", () => this.scene.start(this.returnTo));
+  }
+
+  /**
+   * The whole-route breakdown that replaces the single-pad par lines for a
+   * survey: every hop flown, in order, then the one tank's totals. Returns
+   * the y position the caller's layout should continue from.
+   */
+  private renderSurveyBreakdown(
+    survey: SurveyResult,
+    startY: number,
+    headlineColor: string
+  ): number {
+    let y = startY;
+    this.add.text(48, y, "ROUTE", { fontFamily: FONT, fontSize: "12px", color: DIM });
+    y += 24;
+
+    for (const leg of survey.legs) {
+      const gradeLabel = leg.grade === "crash" ? "CRASHED" : leg.grade === "hard" ? "HARD" : "CLEAN";
+      const gradeColor = leg.grade === "crash" ? BAD : leg.grade === "hard" ? WARN : GOOD;
+      this.add.text(48, y, leg.waypointName || "Stop", {
+        fontFamily: FONT,
+        fontSize: "13px",
+        color: INK,
+      });
+      this.add.text(260, y, `${gradeLabel}   ${leg.touchdown.verticalSpeed_ms.toFixed(2)} m/s`, {
+        fontFamily: FONT,
+        fontSize: "13px",
+        color: gradeColor,
+      });
+      y += 22;
+    }
+
+    y += 12;
+    this.add.text(48, y, "WAYPOINTS", { fontFamily: FONT, fontSize: "12px", color: DIM });
+    this.add.text(260, y - 3, `${survey.completedWaypoints} of ${survey.totalWaypoints}`, {
+      fontFamily: FONT,
+      fontSize: "16px",
+      color: survey.completedWaypoints === survey.totalWaypoints ? GOOD : WARN,
+    });
+    y += 34;
+
+    const remaining_kg = Math.max(0, survey.propellantCapacity_kg - survey.propellantUsed_kg);
+    this.add.text(48, y, "PROPELLANT LEFT", { fontFamily: FONT, fontSize: "12px", color: DIM });
+    this.add.text(
+      260,
+      y - 3,
+      `${remaining_kg.toFixed(0)} kg of ${survey.propellantCapacity_kg.toFixed(0)} kg — one tank, every hop`,
+      { fontFamily: FONT, fontSize: "16px", color: remaining_kg > 0 ? INK : BAD }
+    );
+    y += 34;
+
+    this.add.text(48, y, "SCORE", { fontFamily: FONT, fontSize: "12px", color: DIM });
+    this.add.text(260, y - 8, `${survey.score}`, {
+      fontFamily: FONT,
+      fontSize: "28px",
+      color: headlineColor,
+    });
+    y += 50;
+
+    return y;
   }
 
   shutdown(): void {

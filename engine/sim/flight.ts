@@ -14,6 +14,7 @@ import type { CelestialBody } from "../bodies/types";
 import { elevationAt, profileWidth, slopeAt, type TerrainProfile } from "../terrain/profile";
 import { densityAt, gravityAt } from "../bodies/environment";
 import { evaluateLanding, type LandingResult, type TouchdownState } from "../mission/landing";
+import type { SurveyLeg } from "../mission/survey";
 import { abs, quantiseThrottle, sign } from "../mission/util";
 import planck, { cos, sin, seedPhysicsRandom, sqrt } from "./physics";
 import { massFlowRate, resolveThrottle, wetMass, type Vehicle } from "./vehicles";
@@ -57,6 +58,17 @@ export interface FlightConfig {
   readonly startAngle_rad: number;
   /** Horizontal position of the landing target, m. */
   readonly targetX_m: number;
+  /**
+   * The rest of a multi-hop survey, in flight order — every pad after
+   * `targetX_m`. Undefined (or empty) for every ordinary single-pad mission,
+   * which is what keeps this additive: nothing about a normal descent changes
+   * unless this is populated. A clean or hard touchdown on `targetX_m` with
+   * waypoints still queued here does not end the flight — the vehicle lifts
+   * off again on whatever propellant is left and flies to the next one, and
+   * `status` only ever reaches "landed" or "crashed" on the last pad (or on an
+   * intermediate crash). See `Flight.recordTouchdown`.
+   */
+  readonly surveyWaypoints_m?: readonly number[];
   readonly seed: number;
   /**
    * The ground. When omitted the surface is flat, which is what the tutorial
@@ -110,9 +122,18 @@ export class Flight {
   private touchdown: TouchdownState | null = null;
   private contactSeen = false;
 
+  /** The pad this leg is actually flying to right now. Changes mid-flight on a survey. */
+  private activeTargetX_m: number;
+  /** Pads still queued after the current one, for a multi-hop survey. */
+  private readonly remainingWaypoints_m: number[];
+  /** Every intermediate leg completed so far — the final leg lives in `landing`/`touchdown` instead. */
+  private readonly legHistory: SurveyLeg[] = [];
+
   constructor(config: FlightConfig) {
     this.config = config;
     this.propellant_kg = config.vehicle.propellantMass_kg;
+    this.activeTargetX_m = config.targetX_m;
+    this.remainingWaypoints_m = config.surveyWaypoints_m ? [...config.surveyWaypoints_m] : [];
 
     seedPhysicsRandom(config.seed);
 
@@ -229,9 +250,29 @@ export class Flight {
         ? slopeAt(this.config.terrain, this.lander.getPosition().x)
         : 0,
     };
+    const landing = evaluateLanding(state, this.config.vehicle.gear);
+
+    // A survey's tank is shared across every hop: a touchdown that did not
+    // destroy the vehicle, with pads still queued, is a completed leg rather
+    // than the end of the flight. Record it, re-arm contact detection for the
+    // next pad, and leave `status` at "flying" — nothing below this branch
+    // runs, so the vehicle is back in play on whatever propellant is left.
+    if (landing.grade !== "crash" && this.remainingWaypoints_m.length > 0) {
+      this.legHistory.push({
+        waypointName: "",
+        targetX_m: this.activeTargetX_m,
+        grade: landing.grade,
+        touchdown: state,
+        distanceFromTarget_m: abs(this.lander.getPosition().x - this.activeTargetX_m),
+      });
+      this.activeTargetX_m = this.remainingWaypoints_m.shift() as number;
+      this.contactSeen = false;
+      return;
+    }
+
     this.touchdown = state;
-    this.landing = evaluateLanding(state, this.config.vehicle.gear);
-    this.status = this.landing.grade === "crash" ? "crashed" : "landed";
+    this.landing = landing;
+    this.status = landing.grade === "crash" ? "crashed" : "landed";
   }
 
   /** Advance one tick. Inputs after the flight ends are ignored. */
@@ -328,7 +369,34 @@ export class Flight {
 
   /** Distance from the landing target at the current position, m. */
   distanceFromTarget_m(): number {
-    return abs(this.lander.getPosition().x - this.config.targetX_m);
+    return abs(this.lander.getPosition().x - this.activeTargetX_m);
+  }
+
+  /** The pad this leg is flying to right now. For a survey this moves as hops complete. */
+  currentTargetX_m(): number {
+    return this.activeTargetX_m;
+  }
+
+  /**
+   * Every leg of a survey, oldest first — the intermediate hops already
+   * recorded plus the one still in progress or just concluded. Empty for a
+   * mission with no `surveyWaypoints_m` until the single pad is reached, at
+   * which point it holds exactly that one leg. `waypointName` is always ""
+   * here: the physics layer only ever sees pad positions, not names — the
+   * caller zips names in by index against the waypoint list it supplied.
+   */
+  surveyLegs(): readonly SurveyLeg[] {
+    if (!this.touchdown || !this.landing) return this.legHistory;
+    return [
+      ...this.legHistory,
+      {
+        waypointName: "",
+        targetX_m: this.activeTargetX_m,
+        grade: this.landing.grade,
+        touchdown: this.touchdown,
+        distanceFromTarget_m: abs(this.lander.getPosition().x - this.activeTargetX_m),
+      },
+    ];
   }
 
   /** Propellant consumed so far, kg. */

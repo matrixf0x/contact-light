@@ -20,6 +20,12 @@ import {
 import { expeditionMission, isKnownExpeditionId } from "./expeditions";
 import { contingencyMission, isKnownContingencyId } from "./contingencies";
 
+/** One stop on a multi-hop survey, in flight order. */
+export interface SurveyWaypoint {
+  readonly name: string;
+  readonly targetX_m: number;
+}
+
 export interface Mission {
   readonly id: string;
   readonly name: string;
@@ -40,6 +46,15 @@ export interface Mission {
    * explicitly instead of it hiding inside "all-up mass".
    */
   readonly cargoMass_kg?: number;
+  /**
+   * The full route of a multi-hop survey, `targetX_m` included as element 0 —
+   * so every existing reader of `targetX_m` (the briefing map, the replay
+   * stage, the debrief) keeps drawing the first pad without having to know
+   * survey missions exist at all. Undefined for a plain `land` mission.
+   * `FlightScene`/`flightConfigFor` pass elements 1.. on to the sim as
+   * `FlightConfig.surveyWaypoints_m`.
+   */
+  readonly surveyWaypoints?: readonly SurveyWaypoint[];
 }
 
 interface MissionSpec {
@@ -54,6 +69,22 @@ interface MissionSpec {
   readonly startVelocityX_ms: number;
   readonly startVelocityY_ms: number;
   readonly brief: string;
+  /**
+   * Extra pads for a multi-hop survey, named and positioned as a fraction of
+   * the generated terrain's width (0-1), searched independently of the main
+   * pad so the two can never land on the same stretch of ground. Omitted for
+   * every ordinary mission.
+   */
+  readonly surveyHops?: readonly { readonly name: string; readonly windowFraction: number }[];
+  /** Name of the first station, when `surveyHops` turns this into a survey. */
+  readonly firstHopName?: string;
+  /**
+   * Where along the generated terrain to search for the main pad, as
+   * [from, to] fractions of total width. Defaults to the middle third, which
+   * is right for every single-pad mission; a survey moves its first pad
+   * earlier so there is room downrange for the rest of the hops.
+   */
+  readonly padWindowFraction?: readonly [number, number];
 }
 
 const SPECS: readonly MissionSpec[] = [
@@ -141,6 +172,26 @@ const SPECS: readonly MissionSpec[] = [
     brief:
       "Gravity of 0.113 m/s². Your engine cannot throttle low enough to hover here — minimum thrust already lifts you. Tap it, do not hold it.",
   },
+  {
+    id: "luna-survey-highlands",
+    name: "Three Stops",
+    site: "Fra Mauro traverse",
+    bodyId: "luna",
+    vehicleId: "apollo-lm",
+    relief_m: 35,
+    roughness: 0.38,
+    startAltitude_m: 260,
+    startVelocityX_ms: -5,
+    startVelocityY_ms: -10,
+    padWindowFraction: [0.1, 0.2],
+    firstHopName: "Station 1",
+    surveyHops: [
+      { name: "Station 2", windowFraction: 0.48 },
+      { name: "Station 3", windowFraction: 0.86 },
+    ],
+    brief:
+      "Survey run, one tank for all three stops. Land clean at each station and lift off on whatever is left in the descent stage — there is no refuelling between them, so a heavy burn at Station 1 is paid for at Station 3.",
+  },
 ];
 
 const SAMPLE_COUNT = 900;
@@ -159,14 +210,29 @@ function build(spec: MissionSpec): Mission {
   });
 
   const vehicle = getVehicle(spec.vehicleId);
-  // Put the pad on the flattest ground in the middle of the map, and start the
+  const width_m = SAMPLE_COUNT * SAMPLE_SPACING_M;
+  const [windowFrom, windowTo] = spec.padWindowFraction ?? [0.35, 0.65];
+  // Put the pad on the flattest ground in its search window, and start the
   // lander off to one side so there is always a translation to fly.
   const pad = findFlattestPad(
     terrain,
     vehicle.gear.span_m * 3,
-    SAMPLE_COUNT * SAMPLE_SPACING_M * 0.35,
-    SAMPLE_COUNT * SAMPLE_SPACING_M * 0.65
+    width_m * windowFrom,
+    width_m * windowTo
   );
+
+  // Each extra hop of a survey gets the same flattest-ground treatment, in
+  // its own search window downrange of the pads before it — so three hops
+  // can never collide on the same stretch of terrain.
+  const surveyWaypoints: SurveyWaypoint[] | undefined = spec.surveyHops?.map((hop) => ({
+    name: hop.name,
+    targetX_m: findFlattestPad(
+      terrain,
+      vehicle.gear.span_m * 3,
+      width_m * (hop.windowFraction - 0.08),
+      width_m * (hop.windowFraction + 0.08)
+    ).centerX_m,
+  }));
 
   const startX = pad.centerX_m - 160;
   // `startAltitude_m` in a spec means "above the landing site", which is the
@@ -193,6 +259,14 @@ function build(spec: MissionSpec): Mission {
     startDownrange_m: startX,
     targetX_m: pad.centerX_m,
     brief: spec.brief,
+    ...(surveyWaypoints
+      ? {
+          surveyWaypoints: [
+            { name: spec.firstHopName ?? "Station 1", targetX_m: pad.centerX_m },
+            ...surveyWaypoints,
+          ],
+        }
+      : {}),
   };
 }
 

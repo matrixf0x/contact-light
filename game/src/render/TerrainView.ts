@@ -79,28 +79,37 @@ export class TerrainView {
     }
   }
 
-  /** Marks the designated landing pad on the surface. */
+  /**
+   * Marks a landing pad on the surface.
+   *
+   * `active` dims everything to a third of its usual opacity, for a survey's
+   * pads that are not the one currently being flown to — still visible on
+   * the terrain so the route reads at a glance, but not competing with the
+   * pad actually in play.
+   */
   drawPad(
     g: Phaser.GameObjects.Graphics,
     targetX_m: number,
     width_m: number,
     metresToPixels: number,
-    groundY: number
+    groundY: number,
+    active = true
   ): void {
     const half = width_m / 2;
     const leftX = targetX_m - half;
     const rightX = targetX_m + half;
     const leftY = groundY - elevationAt(this.profile, leftX) * metresToPixels;
     const rightY = groundY - elevationAt(this.profile, rightX) * metresToPixels;
+    const dim = active ? 1 : 1 / 3;
 
-    g.lineStyle(3, 0x35d6a4, 0.95);
+    g.lineStyle(3, 0x35d6a4, 0.95 * dim);
     g.beginPath();
     g.moveTo(leftX * metresToPixels, leftY);
     g.lineTo(rightX * metresToPixels, rightY);
     g.strokePath();
 
     // Two short uprights so the pad reads at a distance without a texture.
-    g.lineStyle(2, 0x35d6a4, 0.6);
+    g.lineStyle(2, 0x35d6a4, 0.6 * dim);
     for (const [x, y] of [
       [leftX, leftY],
       [rightX, rightY],

@@ -22,6 +22,10 @@ import type { Mission } from "./missions";
 export const MISSION_SEED = DEFAULT_FLIGHT_SEED;
 
 export function flightConfigFor(mission: Mission, seed = MISSION_SEED): FlightConfig {
+  // Element 0 of `surveyWaypoints` is `targetX_m` itself (see `Mission`), so
+  // only the rest goes to the sim as the queue of hops still to fly.
+  const laterHops = mission.surveyWaypoints?.slice(1).map((w) => w.targetX_m);
+
   return {
     body: mission.body,
     vehicle: mission.vehicle,
@@ -32,6 +36,7 @@ export function flightConfigFor(mission: Mission, seed = MISSION_SEED): FlightCo
     startVelocityY_ms: mission.startVelocityY_ms,
     startAngle_rad: 0,
     targetX_m: mission.targetX_m,
+    ...(laterHops && laterHops.length > 0 ? { surveyWaypoints_m: laterHops } : {}),
     seed,
   };
 }

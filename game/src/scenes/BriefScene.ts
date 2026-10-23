@@ -155,6 +155,14 @@ export class BriefScene extends Phaser.Scene {
         "non-propellant, folded into the mass above — it rides down but never burns"
       );
     }
+    if (m.surveyWaypoints) {
+      row(
+        "ROUTE",
+        m.surveyWaypoints.map((w) => w.name).join("  →  "),
+        WARN,
+        "one tank for the whole route — no refuelling between stops"
+      );
+    }
     row(
       "THRUST / WEIGHT",
       twr.toFixed(2),

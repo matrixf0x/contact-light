@@ -99,6 +99,9 @@ export class Hud {
 
     mk("gravity", 24, 0, 11, DIM);
     mk("hint", 24, 0, 12, DIM);
+
+    mk("surveyLabel", 24, 396, 11, DIM).setText("SURVEY STOP");
+    mk("survey", 24, 410, 20, INK);
   }
 
   /**
@@ -117,9 +120,18 @@ export class Hud {
     height: number,
     faults: InstrumentFaults | null = null,
     ignitionAltitude_m: number = Infinity,
-    burnNow: boolean = false
+    burnNow: boolean = false,
+    surveyProgress: { readonly index: number; readonly total: number; readonly name: string } | null = null
   ): void {
     const gear = this.vehicle.gear;
+
+    // Only a survey mission has a route — every other mission leaves this
+    // row blank rather than reading "stop 1 of 1", which would say nothing a
+    // pilot does not already know from the pad on the ground.
+    this.labels.surveyLabel!.setText(surveyProgress ? "SURVEY STOP" : "");
+    this.labels.survey!.setText(
+      surveyProgress ? `${surveyProgress.index} / ${surveyProgress.total}  ${surveyProgress.name}` : ""
+    );
 
     this.siteText.setY(height - 44);
     this.labels.gravity!.setY(height - 26);
