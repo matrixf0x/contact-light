@@ -48,7 +48,7 @@ describe("decodeExpeditionId", () => {
       "xp:",
       "xp:luna",
       "xp:luna:surveyor",
-      "xp:luna:surveyor:1:2",
+      "xp:luna:surveyor:1:2:3",
       "xp::surveyor:1",
       "xp:luna::1",
       "xp:luna:surveyor:",
@@ -58,6 +58,11 @@ describe("decodeExpeditionId", () => {
       // Upper case is not a base-36 digit here: the encoder only ever emits
       // lower case, so accepting both would give one expedition two ids.
       "xp:luna:surveyor:12ZZZ",
+      // The fifth segment is cargo mass: zero, negative and non-numeric are
+      // all invalid the same way the seed is.
+      "xp:luna:surveyor:1:0",
+      "xp:luna:surveyor:1:-5",
+      "xp:luna:surveyor:1:zzzzzzz",
     ]) {
       expect(decodeExpeditionId(bad)).toBeNull();
     }
@@ -75,6 +80,30 @@ describe("decodeExpeditionId", () => {
     // Seven base-36 digits reach 78 billion, so the width test has to be on
     // the value and not only on the text length.
     expect(decodeExpeditionId("xp:luna:surveyor:zzzzzzz")).toBeNull();
+  });
+});
+
+describe("cargo", () => {
+  it("round-trips a fifth segment as cargo mass", () => {
+    const ref = { bodyId: "mars", vehicleId: "phoenix", seed: 42, cargoMass_kg: 899 };
+    const id = encodeExpeditionId(ref);
+    expect(id).toBe("xp:mars:phoenix:16:oz");
+    expect(decodeExpeditionId(id)).toEqual(ref);
+  });
+
+  it("omits the fifth segment for a cargo-free reference", () => {
+    const ref = { bodyId: "luna", vehicleId: "surveyor", seed: 4242 };
+    expect(encodeExpeditionId(ref)).toBe("xp:luna:surveyor:39u");
+    expect(encodeExpeditionId(ref).split(":")).toHaveLength(4);
+  });
+
+  it("treats zero and negative cargo mass as cargo-free", () => {
+    expect(encodeExpeditionId({ bodyId: "luna", vehicleId: "surveyor", seed: 1, cargoMass_kg: 0 })).toBe(
+      "xp:luna:surveyor:1"
+    );
+    expect(
+      encodeExpeditionId({ bodyId: "luna", vehicleId: "surveyor", seed: 1, cargoMass_kg: -10 })
+    ).toBe("xp:luna:surveyor:1");
   });
 });
 

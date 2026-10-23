@@ -16,7 +16,7 @@
  */
 import { getBody } from "../bodies/catalog";
 import { clamp } from "../mission/util";
-import { getVehicle } from "../sim/vehicles";
+import { getVehicle, withCargo } from "../sim/vehicles";
 import {
   elevationAt,
   findFlattestPad,
@@ -116,7 +116,11 @@ export function terrainFor(ref: ExpeditionRef, startAltitude_m: number): Terrain
  */
 export function planExpedition(ref: ExpeditionRef): ExpeditionPlan {
   const body = getBody(ref.bodyId);
-  const vehicle = getVehicle(ref.vehicleId);
+  // Cargo folds into dry mass before anything downstream reads the vehicle,
+  // so the suitability verdict, the descent and the flight the player
+  // actually flies all see one heavier vehicle rather than three separate
+  // places needing to know cargo exists. See `sim/vehicles.ts#withCargo`.
+  const vehicle = withCargo(getVehicle(ref.vehicleId), ref.cargoMass_kg ?? 0);
   const suitability = assessSuitability(body, vehicle);
   const descent = descentProfileFor(body, vehicle);
 

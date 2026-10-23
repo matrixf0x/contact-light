@@ -282,6 +282,43 @@ export function wetMass(vehicle: Vehicle): number {
 }
 
 /**
+ * A vehicle carrying cargo, modelled as additional structural mass.
+ *
+ * This is the whole mechanic behind a cargo mission (PLAN.md §4.2): a payload
+ * bolted to or racked inside the vehicle is extra mass that is never burned,
+ * which is exactly what `dryMass_kg` already means everywhere in this module —
+ * the rocket equation, thrust-to-weight, drag, gear load. So cargo needs no
+ * new formula anywhere in the sim or the closed-form descent; it needs one
+ * function that returns a heavier vehicle, and every caller that already
+ * takes a `Vehicle` — `descentProfileFor`, `assessSuitability`,
+ * `certifyPairing`, the `Flight` tick loop itself — accounts for it correctly
+ * without being told cargo exists.
+ *
+ * Moment of inertia scales with the mass added, on the simplifying assumption
+ * that a payload rack sits at roughly the vehicle's own radius of gyration —
+ * exact for a payload distributed like the structure it is bolted to, and the
+ * conservative direction to be wrong in for one bolted further out (a real
+ * engineering trade the briefing screen does not need to teach). The
+ * structural envelope (`halfWidth_m`/`halfHeight_m`), the gear and the engine
+ * are unchanged: a cargo rack under the belly does not move the footprint or
+ * reach the throttle.
+ *
+ * `id` and `name` are deliberately untouched. A loaded vehicle is not a new
+ * entry in the roster — `getVehicle`, the suitability atlas and the outfit
+ * screen all look vehicles up by id, and a cargo run still means "the Apollo
+ * LM, carrying something" rather than a thirteenth spacecraft to list.
+ */
+export function withCargo(vehicle: Vehicle, cargoMass_kg: number): Vehicle {
+  if (cargoMass_kg <= 0) return vehicle;
+  const loadedDry = vehicle.dryMass_kg + cargoMass_kg;
+  return {
+    ...vehicle,
+    dryMass_kg: loadedDry,
+    momentOfInertia_kgm2: vehicle.momentOfInertia_kgm2 * (loadedDry / vehicle.dryMass_kg),
+  };
+}
+
+/**
  * Snap a requested throttle to what the engine can actually deliver.
  *
  * Zero always means off. Otherwise the request is clamped into the nearest

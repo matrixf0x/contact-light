@@ -79,12 +79,19 @@ export function missionFor(ref: ExpeditionRef): Mission {
   if (cached) return cached;
 
   const plan = planFor(ref);
+  // `exactOptionalPropertyTypes` means an optional field cannot be assigned
+  // `undefined` explicitly — it has to be absent — so the cargo key is
+  // spread in only when there is cargo, rather than always set.
+  const cargoMass_kg = ref.cargoMass_kg && ref.cargoMass_kg > 0 ? ref.cargoMass_kg : null;
   const mission: Mission = {
     id: key,
     // The pairing is the identity of an expedition, so it is the title. The
     // site tag goes in `site`, where the briefing already prints it beside
-    // the body name.
-    name: `${plan.vehicle.name} on ${plan.body.name}`,
+    // the body name. A cargo load changes what is actually being flown, so
+    // it earns a place in the title rather than staying implicit in the mass.
+    name: cargoMass_kg
+      ? `${plan.vehicle.name} on ${plan.body.name}, +${cargoMass_kg} kg cargo`
+      : `${plan.vehicle.name} on ${plan.body.name}`,
     site: plan.siteName,
     body: plan.body,
     vehicle: plan.vehicle,
@@ -95,6 +102,7 @@ export function missionFor(ref: ExpeditionRef): Mission {
     startDownrange_m: plan.startDownrange_m,
     targetX_m: plan.targetX_m,
     brief: plan.brief,
+    ...(cargoMass_kg ? { cargoMass_kg } : {}),
   };
   missions.set(key, mission);
   return mission;

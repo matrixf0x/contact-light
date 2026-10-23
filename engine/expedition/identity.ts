@@ -8,10 +8,17 @@
  * to the identical descent today, or its replay verifies against a mission
  * that no longer exists.
  *
- * So the id *is* the inputs: `xp:<bodyId>:<vehicleId>:<seed36>`. Nothing is
- * looked up, nothing is stored server-side, and two players who type the same
- * id are flying the same ground. It doubles as the share code PLAN.md §4.3
- * wants for posting a world.
+ * So the id *is* the inputs: `xp:<bodyId>:<vehicleId>:<seed36>`, with an
+ * optional fifth segment, `<cargo36>`, when the expedition carries cargo
+ * (`sim/vehicles.ts#withCargo`, PLAN.md §4.2). Nothing is looked up, nothing
+ * is stored server-side, and two players who type the same id are flying the
+ * same ground. It doubles as the share code PLAN.md §4.3 wants for posting a
+ * world.
+ *
+ * The fifth segment is omitted rather than written as zero for every
+ * cargo-free expedition — which is every one of them before this field
+ * existed — so every id anyone has already saved, shared or replayed still
+ * decodes to the identical reference it always did.
  */
 import { hasBody } from "../bodies/catalog";
 import { hasVehicle } from "../sim/vehicles";
@@ -31,9 +38,11 @@ const SEPARATOR = ":";
  * otherwise produce the same ground under two different ids.
  */
 export function encodeExpeditionId(ref: ExpeditionRef): string {
-  return [EXPEDITION_PREFIX, ref.bodyId, ref.vehicleId, (ref.seed >>> 0).toString(36)].join(
-    SEPARATOR
-  );
+  const parts = [EXPEDITION_PREFIX, ref.bodyId, ref.vehicleId, (ref.seed >>> 0).toString(36)];
+  if (ref.cargoMass_kg && ref.cargoMass_kg > 0) {
+    parts.push(Math.round(ref.cargoMass_kg).toString(36));
+  }
+  return parts.join(SEPARATOR);
 }
 
 /** True when an id looks like an expedition rather than an authored mission. */
@@ -54,7 +63,9 @@ export function decodeExpeditionId(id: string): ExpeditionRef | null {
   if (!isExpeditionId(id)) return null;
 
   const parts = id.split(SEPARATOR);
-  if (parts.length !== 4) return null;
+  // Four segments is every id before cargo existed; five is one carrying
+  // cargo. Anything else is malformed.
+  if (parts.length !== 4 && parts.length !== 5) return null;
 
   const bodyId = parts[1] as string;
   const vehicleId = parts[2] as string;
@@ -69,8 +80,27 @@ export function decodeExpeditionId(id: string): ExpeditionRef | null {
   const seed = Number.parseInt(seedText, 36);
   if (!Number.isFinite(seed) || seed < 0 || seed > 0xffffffff) return null;
 
-  return { bodyId, vehicleId, seed: seed >>> 0 };
+  if (parts.length === 4) return { bodyId, vehicleId, seed: seed >>> 0 };
+
+  const cargoText = parts[4] as string;
+  if (!/^[0-9a-z]{1,6}$/.test(cargoText)) return null;
+  const cargoMass_kg = Number.parseInt(cargoText, 36);
+  if (!Number.isFinite(cargoMass_kg) || cargoMass_kg <= 0 || cargoMass_kg > MAX_CARGO_MASS_KG) {
+    return null;
+  }
+
+  return { bodyId, vehicleId, seed: seed >>> 0, cargoMass_kg };
 }
+
+/**
+ * Widest cargo mass an id will decode, kg.
+ *
+ * Not a balance limit — every pairing's suitability gate already rejects a
+ * payload that makes the descent impossible. This is only the sanity bound on
+ * the id's own five-segment form, generously above the heaviest vehicle in
+ * the roster's own mass.
+ */
+const MAX_CARGO_MASS_KG = 1_000_000;
 
 /**
  * A short human-readable tag for a seed, used to name the modelled site.

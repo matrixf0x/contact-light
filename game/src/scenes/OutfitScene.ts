@@ -16,13 +16,16 @@ import Phaser from "phaser";
 
 import { getBody } from "@engine/bodies/catalog";
 import {
+  assessSuitability,
+  CARGO_PAYLOADS,
   certifyExpedition,
   isCertificationCached,
   surveyBody,
+  type CargoPayload,
   type ExpeditionRef,
   type VehicleSuitability,
 } from "@engine/expedition";
-import { getVehicle } from "@engine/sim/vehicles";
+import { getVehicle, withCargo } from "@engine/sim/vehicles";
 import { expeditionIdFor, planFor } from "../data/expeditions";
 import { bestRunFor } from "../store/flightLog";
 import { SiteProfile } from "../render/SiteProfile";
@@ -39,8 +42,11 @@ import { bestPairingIndex, unrefusedPairingIndex } from "../ui/roster";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
-const ROW_TOP = 176;
+const ROW_TOP = 208;
 const ROW_HEIGHT = 46;
+
+/** Where the cargo line sits, above the roster header. */
+const CARGO_LINE_Y = 160;
 
 /** Distance from the bottom of the viewport to the status line. */
 const STATUS_OFFSET = 76;
@@ -50,6 +56,12 @@ export class OutfitScene extends Phaser.Scene {
   private seed = mix(hashString("luna"));
   private suitability: readonly VehicleSuitability[] = [];
   private selected = 0;
+  /**
+   * Index into `CARGO_PAYLOADS`. Resets to "no cargo" on every world — a
+   * payload chosen for one pairing is not implicitly carried to the next, the
+   * same way the vehicle selection does not survive a body change either.
+   */
+  private cargoIndex = 0;
 
   private readonly owned: Phaser.GameObjects.GameObject[] = [];
   private rows: Phaser.GameObjects.Text[] = [];
@@ -60,6 +72,7 @@ export class OutfitScene extends Phaser.Scene {
   private planText!: Phaser.GameObjects.Text;
   private status!: Phaser.GameObjects.Text;
   private siteLabel!: Phaser.GameObjects.Text;
+  private cargoLabel!: Phaser.GameObjects.Text;
   private site: SiteProfile | null = null;
 
   constructor() {
@@ -81,6 +94,7 @@ export class OutfitScene extends Phaser.Scene {
       // The opening site is a function of the body, so arriving at a world for
       // the first time shows the same ground for every player.
       this.seed = mix(hashString(data.bodyId));
+      this.cargoIndex = 0;
     }
   }
 
@@ -110,6 +124,8 @@ export class OutfitScene extends Phaser.Scene {
       lineSpacing: 4,
     });
 
+    this.cargoLabel = this.text(48, CARGO_LINE_Y, "", 12, INK);
+
     this.text(48, ROW_TOP - 26, "THE ROSTER", 11, DIM);
     this.assessmentHead = this.text(this.panelX(), ROW_TOP - 26, "", 11, DIM);
     this.assessment = this.text(this.panelX(), ROW_TOP, "", 12, DIM, {
@@ -130,7 +146,7 @@ export class OutfitScene extends Phaser.Scene {
     this.text(
       48,
       this.scale.height - 46,
-      "↑ ↓  spacecraft    ENTER  certify and brief    R  re-roll the site    ESC  atlas",
+      "↑ ↓  spacecraft    ← →  cargo    ENTER  certify and brief    R  re-roll the site    ESC  atlas",
       12,
       DIM
     );
@@ -140,6 +156,8 @@ export class OutfitScene extends Phaser.Scene {
     const keyboard = this.input.keyboard!;
     keyboard.on("keydown-DOWN", () => this.select(this.selected + 1));
     keyboard.on("keydown-UP", () => this.select(this.selected - 1));
+    keyboard.on("keydown-LEFT", () => this.cycleCargo(-1));
+    keyboard.on("keydown-RIGHT", () => this.cycleCargo(1));
     keyboard.on("keydown-ENTER", () => this.certifyAndFly());
     keyboard.on("keydown-SPACE", () => this.certifyAndFly());
     keyboard.on("keydown-R", () => this.reroll());
@@ -257,6 +275,7 @@ export class OutfitScene extends Phaser.Scene {
     }
 
     this.status.setText("");
+    this.showCargo();
     this.showAssessment();
     this.drawSite();
   }
@@ -265,13 +284,63 @@ export class OutfitScene extends Phaser.Scene {
     return this.suitability[this.selected] as VehicleSuitability;
   }
 
+  /** The selected cargo payload. Defaults to "none" for an out-of-range index. */
+  private cargo(): CargoPayload {
+    return CARGO_PAYLOADS[this.cargoIndex] ?? (CARGO_PAYLOADS[0] as CargoPayload);
+  }
+
   private currentRef(): ExpeditionRef {
     const entry = this.current();
-    return { bodyId: entry.bodyId, vehicleId: entry.vehicleId, seed: this.seed };
+    const mass = this.cargo().mass_kg;
+    // `exactOptionalPropertyTypes` forbids assigning `undefined` to an
+    // optional field — it has to be absent — so the key is spread in only
+    // when there is a cargo mass to carry.
+    return {
+      bodyId: entry.bodyId,
+      vehicleId: entry.vehicleId,
+      seed: this.seed,
+      ...(mass > 0 ? { cargoMass_kg: mass } : {}),
+    };
+  }
+
+  /**
+   * The suitability verdict for the selected pairing *with* the selected
+   * cargo, recomputed live rather than read from `this.suitability` — that
+   * array is the roster's no-cargo baseline (built once per body by
+   * `surveyBody`), so a loaded vehicle's verdict, descent and notes have to
+   * be assessed separately. `assessSuitability` is a handful of closed-form
+   * calculations, so doing this on every cargo keypress costs nothing.
+   */
+  private liveAssessment(): VehicleSuitability {
+    const entry = this.current();
+    const mass = this.cargo().mass_kg;
+    if (mass <= 0) return entry;
+    const body = getBody(this.bodyId);
+    const vehicle = withCargo(getVehicle(entry.vehicleId), mass);
+    return assessSuitability(body, vehicle);
+  }
+
+  private cycleCargo(delta: number): void {
+    this.cargoIndex = Phaser.Math.Wrap(this.cargoIndex + delta, 0, CARGO_PAYLOADS.length);
+    this.status.setText("");
+    this.showCargo();
+    this.showAssessment();
+    this.drawSite();
+  }
+
+  private showCargo(): void {
+    const cargo = this.cargo();
+    if (cargo.mass_kg <= 0) {
+      this.cargoLabel.setText(`CARGO  ${cargo.name}`).setColor(DIM);
+      return;
+    }
+    this.cargoLabel
+      .setText(`CARGO  ${cargo.name}, ${cargo.mass_kg} kg — ${cargo.note}`)
+      .setColor(WARN);
   }
 
   private showAssessment(): void {
-    const entry = this.current();
+    const entry = this.liveAssessment();
     const vehicle = getVehicle(entry.vehicleId);
 
     this.assessmentHead.setText(verdictLabel(entry.verdict)).setColor(verdictColor(entry.verdict));
@@ -312,7 +381,7 @@ export class OutfitScene extends Phaser.Scene {
   }
 
   private drawSite(): void {
-    const entry = this.current();
+    const entry = this.liveAssessment();
     const plan = planFor(this.currentRef());
 
     // The plan is drawable either way — `planExpedition` falls back to a
@@ -355,7 +424,7 @@ export class OutfitScene extends Phaser.Scene {
    * the same cached certificate rather than certifying a second time.
    */
   private certifyAndFly(): void {
-    const entry = this.current();
+    const entry = this.liveAssessment();
     if (entry.verdict === "impossible") {
       this.status.setText(`${entry.headline}. There is no descent to fly.`).setColor(BAD);
       return;
@@ -422,7 +491,7 @@ export class OutfitScene extends Phaser.Scene {
 
   private shutdown(): void {
     const keyboard = this.input.keyboard;
-    for (const key of ["DOWN", "UP", "ENTER", "SPACE", "R", "ESC"]) {
+    for (const key of ["DOWN", "UP", "LEFT", "RIGHT", "ENTER", "SPACE", "R", "ESC"]) {
       keyboard?.off(`keydown-${key}`);
     }
     for (const object of this.owned) object.destroy();

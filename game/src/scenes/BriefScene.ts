@@ -147,6 +147,14 @@ export class BriefScene extends Phaser.Scene {
     const wet = wetMass(m.vehicle);
     const twr = m.vehicle.maxThrust_N / (wet * m.body.surfaceGravity_ms2);
     row("ALL-UP MASS", `${wet.toFixed(0)} kg`, INK, `${m.vehicle.propellantMass_kg} kg of it propellant`);
+    if (m.cargoMass_kg) {
+      row(
+        "CARGO",
+        `${m.cargoMass_kg} kg`,
+        WARN,
+        "non-propellant, folded into the mass above — it rides down but never burns"
+      );
+    }
     row(
       "THRUST / WEIGHT",
       twr.toFixed(2),

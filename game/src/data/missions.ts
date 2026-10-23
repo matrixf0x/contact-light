@@ -33,6 +33,13 @@ export interface Mission {
   readonly startDownrange_m: number;
   readonly targetX_m: number;
   readonly brief: string;
+  /**
+   * Non-propellant payload riding down, kg. Undefined for every authored
+   * mission and every expedition nobody loaded cargo onto — `vehicle` already
+   * carries the mass (`withCargo`), this is only here so a screen can say so
+   * explicitly instead of it hiding inside "all-up mass".
+   */
+  readonly cargoMass_kg?: number;
 }
 
 interface MissionSpec {

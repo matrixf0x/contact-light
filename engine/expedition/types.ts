@@ -27,6 +27,16 @@ export interface ExpeditionRef {
   readonly vehicleId: string;
   /** Unsigned 32-bit terrain seed. Re-rolling it moves the landing site. */
   readonly seed: number;
+  /**
+   * Non-propellant payload the vehicle carries down, kg. Optional and
+   * defaulted to zero everywhere it is read, so every expedition that never
+   * mentions cargo keeps flying exactly as it did before this field existed.
+   * Folded into the vehicle's dry mass by `sim/vehicles.ts#withCargo` —
+   * see `planner.ts` — so it changes the descent, the suitability verdict
+   * and the par figure through the same mass term everything else already
+   * reads, rather than needing its own formula anywhere.
+   */
+  readonly cargoMass_kg?: number;
 }
 
 /**
