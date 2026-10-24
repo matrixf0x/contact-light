@@ -21,6 +21,7 @@ import { getSolution, isSolved } from "../data/solutions";
 import { getMission, type Mission } from "../data/missions";
 import { bestRunFor } from "../store/flightLog";
 import { backLabel, backTarget, type BackTarget } from "../ui/navigation";
+import { briefTouchActions } from "../ui/touchActions";
 import { clock, DIM, FAINT, FONT, GOOD, INK, WARN, BAD } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
@@ -269,13 +270,29 @@ export class BriefScene extends Phaser.Scene {
       12,
       DIM
     );
-    this.text(
-      48,
-      height - 46,
-      `ENTER  fly the mission          ESC  ${backLabel(this.returnTo)}`,
-      13,
-      DIM
-    );
+    // Enter and Esc still fly and leave. The buttons are the same two actions
+    // for a finger: the mission list is tappable, and without these the
+    // briefing was a dead end on a phone.
+    this.touchActions(briefTouchActions(backLabel(this.returnTo)), height - 46, (id) => {
+      if (id === "fly") this.fly();
+      else this.scene.start(this.returnTo);
+    });
+  }
+
+  /** Lay a row of hit targets out from the left edge. */
+  private touchActions(
+    actions: readonly { id: string; label: string }[],
+    y: number,
+    onPress: (id: string) => void
+  ): void {
+    let x = 48;
+    for (const action of actions) {
+      const button = this.text(x, y, action.label, 14, action.id === "fly" ? GOOD : INK);
+      button.setPadding(10, 8);
+      button.setInteractive({ useHandCursor: true });
+      button.on("pointerdown", () => onPress(action.id));
+      x += button.width + 18;
+    }
   }
 
   private text(

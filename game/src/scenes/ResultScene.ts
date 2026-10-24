@@ -22,6 +22,7 @@ import { getMission, type Mission } from "../data/missions";
 import { getSolution, parFor } from "../data/solutions";
 import { runsForMission } from "../store/flightLog";
 import { backLabel, backTarget, type BackTarget } from "../ui/navigation";
+import { resultTouchActions } from "../ui/touchActions";
 import { BAD, clock, DIM, FONT, GOOD, INK, limitColor, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
@@ -226,28 +227,41 @@ export class ResultScene extends Phaser.Scene {
       { fontFamily: FONT, fontSize: "12px", color: DIM }
     );
 
-    this.add.text(
-      48,
-      this.scale.height - 48,
-      `R  fly again          V  review the descent          ESC  ${backLabel(this.returnTo)}`,
-      { fontFamily: FONT, fontSize: "13px", color: DIM }
-    );
-
     const keyboard = this.input.keyboard!;
     // Flying again keeps the entrance, or the second run would forget it.
     const again = (): void => {
       this.scene.start("Flight", { missionId: this.mission.id, returnTo: this.returnTo });
     };
-    keyboard.on("keydown-R", again);
-    keyboard.on("keydown-ENTER", again);
-    keyboard.on("keydown-V", () =>
+    const review = (): void => {
       this.scene.start("Debrief", {
         record: this.result.record,
         returnTo: "Result",
         resumeTo: this.returnTo,
-      })
-    );
+      });
+    };
+    keyboard.on("keydown-R", again);
+    keyboard.on("keydown-ENTER", again);
+    keyboard.on("keydown-V", review);
     keyboard.on("keydown-ESC", () => this.scene.start(this.returnTo));
+
+    // Same three actions as the keys, as buttons. A touch landing used to
+    // end on a legend the finger could not press.
+    let x = 48;
+    for (const action of resultTouchActions(backLabel(this.returnTo))) {
+      const button = this.add.text(x, this.scale.height - 52, action.label, {
+        fontFamily: FONT,
+        fontSize: "14px",
+        color: action.id === "back" ? DIM : GOOD,
+        padding: { x: 10, y: 8 },
+      });
+      button.setInteractive({ useHandCursor: true });
+      button.on("pointerdown", () => {
+        if (action.id === "again") again();
+        else if (action.id === "review") review();
+        else this.scene.start(this.returnTo);
+      });
+      x += button.width + 18;
+    }
   }
 
   /**

@@ -169,7 +169,7 @@ export class MenuScene extends Phaser.Scene {
     this.add.text(
       48,
       height - 48,
-      `ARROWS select   ENTER briefing   A the atlas   C contingencies   L flight log (${listRuns().length})   ·   in flight: W/S throttle, A/D rotate, R restart`,
+      `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   ·   in flight: left thumb throttle, right thumb rotate`,
       { fontFamily: FONT, fontSize: "12px", color: DIM }
     );
 

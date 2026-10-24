@@ -26,6 +26,7 @@ import { getSolution, parFor } from "../data/solutions";
 import { ReplayStage } from "../render/ReplayStage";
 import { TelemetryChart } from "../render/TelemetryChart";
 import { backTarget, type BackTarget } from "../ui/navigation";
+import { debriefTouchActions } from "../ui/touchActions";
 import { BAD, clock, DIM, FAINT, FONT, GOOD, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
@@ -137,16 +138,28 @@ export class DebriefScene extends Phaser.Scene {
     this.ledger();
 
     this.eventText = this.text(48, this.scale.height - 78, "", 12, WARN);
-
-    this.text(
-      48,
-      this.scale.height - 46,
-      "← →  scrub    SPACE  play/pause    TAB  channel    R  fly again    ESC  back",
-      12,
-      DIM
-    );
+    this.touchActions();
 
     this.bindKeys();
+  }
+
+  /** Fly-again and back, matching R and Esc, so opening the review is not a trap. */
+  private touchActions(): void {
+    let x = 48;
+    const y = this.scale.height - 46;
+    for (const action of debriefTouchActions()) {
+      const button = this.text(x, y, action.label, 14, action.id === "back" ? INK : GOOD);
+      button.setPadding(10, 8);
+      button.setInteractive({ useHandCursor: true });
+      button.on("pointerdown", () => {
+        if (action.id === "again") {
+          this.scene.start("Flight", { missionId: this.mission.id, returnTo: this.resumeTo });
+        } else {
+          this.back();
+        }
+      });
+      x += button.width + 18;
+    }
   }
 
   private bindKeys(): void {
