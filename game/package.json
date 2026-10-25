@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "build:electron": "vite build --config vite.config.electron.ts",
     "deploy": "vite build && npx wrangler deploy"
   },
   "dependencies": {

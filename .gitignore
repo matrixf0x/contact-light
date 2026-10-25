@@ -4,3 +4,8 @@ oss/
 node_modules/
 dist/
 coverage/
+
+# Electron shell build output and packaging scratch space.
+dist-electron/
+steampipe/output/
+steampipe/content/
