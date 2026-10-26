@@ -112,8 +112,9 @@ export class ResultScene extends Phaser.Scene {
           ? WARN
           : GOOD;
 
-    this.add
-      .text(48, 56, headline, { fontFamily: FONT, fontSize: "40px", color: headlineColor })
+    const headlineX = 48;
+    const headlineText = this.add
+      .text(headlineX, 56, headline, { fontFamily: FONT, fontSize: "40px", color: headlineColor })
       .setLetterSpacing(5);
 
     this.add.text(48, 108, `${this.mission.body.name}  ·  ${this.mission.site}`, {
@@ -122,14 +123,21 @@ export class ResultScene extends Phaser.Scene {
       color: DIM,
     });
 
+    // The headline is variable length ("SURVEY LOST" vs "SURVEY CUT SHORT"),
+    // so the star rating / score next to it has to clear the headline's
+    // actual measured width, not a constant tuned for the shortest case —
+    // a fixed x here used to overlap the headline's own letters for every
+    // headline past ~10 characters, which is most of them.
+    const ratingX = Math.max(340, headlineText.x + headlineText.width + 24);
+
     if (survey) {
-      this.add.text(340, 62, `${survey.score}`, {
+      this.add.text(ratingX, 62, `${survey.score}`, {
         fontFamily: FONT,
         fontSize: "20px",
         color: headlineColor,
       });
     } else {
-      this.add.text(340, 62, `${starGlyphs(rating.stars)}  ${rating.label}`, {
+      this.add.text(ratingX, 62, `${starGlyphs(rating.stars)}  ${rating.label}`, {
         fontFamily: FONT,
         fontSize: "20px",
         color: headlineColor,
