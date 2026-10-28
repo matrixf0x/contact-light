@@ -24,7 +24,17 @@
  * result — rebuilding the audio graph on every transition is where clicks,
  * dropouts and "why did the alarm cut off" bugs live, so this module is a
  * session-lifetime singleton that scenes borrow rather than own.
+ *
+ * Mute is a single master-gain flag on that same singleton, persisted via
+ * ../store/settings — a first-time player on a public demo page (itch.io, the
+ * web link in a browser tab) needs to be able to silence an engine bed and a
+ * master alarm they did not expect the instant they land on the page, and
+ * needs that choice to still hold the next time they open it.
  */
+import { isMuted as readMutedSetting, setMuted as writeMutedSetting } from "../store/settings";
+
+/** Normal, unmuted master volume. */
+const UNMUTED_GAIN = 0.5;
 
 /** Reference density for Earth sea level, kg/m^3. Used only to scale "how much roar". */
 const EARTH_SEA_LEVEL_KGM3 = 1.225;
@@ -54,6 +64,12 @@ class FlightAudioEngine {
   // --- caution-light de-dupe -----------------------------------------------
   private chimedIds = new Set<string>();
 
+  // --- mute --------------------------------------------------------------
+  // Read once at construction (module load), not lazily inside `unlock()`,
+  // so a muted player who taps the menu before their first keypress still
+  // sees the badge read "muted" instead of a one-frame flash of "sound on".
+  private muted = readMutedSetting();
+
   /**
    * Create (once) and resume the audio context.
    *
@@ -72,11 +88,29 @@ class FlightAudioEngine {
       if (!Ctor) return; // No Web Audio support: the game stays silent, never throws.
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.5;
+      this.master.gain.value = this.muted ? 0 : UNMUTED_GAIN;
       this.master.connect(this.ctx.destination);
       this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
+  }
+
+  /** Current mute state, for drawing the toggle badge. */
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  /** Flip the mute flag, persist it, and apply it immediately. Returns the new state. */
+  toggleMuted(): boolean {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  /** Set the mute flag explicitly, persist it, and apply it immediately. */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    writeMutedSetting(muted);
+    if (this.master) this.master.gain.value = muted ? 0 : UNMUTED_GAIN;
   }
 
   private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {

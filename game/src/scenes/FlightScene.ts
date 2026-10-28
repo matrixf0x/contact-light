@@ -27,6 +27,7 @@ import { Starfield } from "../render/Starfield";
 import { TerrainView } from "../render/TerrainView";
 import { getMission, type Mission } from "../data/missions";
 import { backTarget, type BackTarget } from "../ui/navigation";
+import { DIM, FONT, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
 /**
@@ -54,6 +55,15 @@ export class FlightScene extends Phaser.Scene {
   private landerView!: LanderView;
   private overlay!: Phaser.GameObjects.Graphics;
   private hud!: Hud;
+  /**
+   * Top-right mute toggle, readable and tappable mid-flight.
+   *
+   * The engine bed, RCS puffs and master alarm are the loudest things the
+   * game ever does, and they start the instant a mission launches — a
+   * first-time player on the public web demo who wants quiet needs a way to
+   * get it without leaving the flight they are already in the middle of.
+   */
+  private muteBadge!: Phaser.GameObjects.Text;
 
   /**
    * The anomaly case this descent is, or null for a healthy vehicle.
@@ -183,6 +193,30 @@ export class FlightScene extends Phaser.Scene {
       this.contingency?.declareAbort(this.flight.getState());
     });
     this.input.keyboard!.on("keydown-K", () => this.contingency?.acknowledgeAlarm());
+
+    this.muteBadge = this.add
+      .text(0, 10, "", { fontFamily: FONT, fontSize: "13px", color: DIM })
+      .setOrigin(1, 0)
+      .setScrollFactor(0)
+      .setDepth(101)
+      .setInteractive({ useHandCursor: true });
+    this.muteBadge.on("pointerdown", () => this.toggleMute());
+    this.input.keyboard!.on("keydown-M", () => this.toggleMute());
+    this.updateMuteBadge();
+  }
+
+  /** Flip the mute flag and redraw the badge. Muting plays no confirmation
+   * tone (there would be nothing to hear); unmuting does. */
+  private toggleMute(): void {
+    const muted = audio.toggleMuted();
+    if (!muted) audio.playClick();
+    this.updateMuteBadge();
+  }
+
+  private updateMuteBadge(): void {
+    const muted = audio.isMuted();
+    this.muteBadge.setText(muted ? "M  SOUND: OFF" : "M  SOUND: ON");
+    this.muteBadge.setColor(muted ? WARN : DIM);
   }
 
   update(_time: number, deltaMs: number): void {
@@ -354,6 +388,8 @@ export class FlightScene extends Phaser.Scene {
     camera.scrollX = landerWorldX - width * 0.5;
     camera.scrollY = landerWorldY - height * LANDER_SCREEN_Y;
 
+    this.muteBadge.setX(width - 24);
+
     this.starfield.draw(width, height);
     this.terrainView.draw(camera, scale, 0);
 
@@ -521,6 +557,8 @@ export class FlightScene extends Phaser.Scene {
     audio.setMasterAlarm(false);
     this.input.keyboard?.off("keydown-J");
     this.input.keyboard?.off("keydown-K");
+    this.input.keyboard?.off("keydown-M");
+    this.muteBadge?.destroy();
     this.annunciator?.destroy();
     this.annunciator = null;
     this.controls?.destroy();

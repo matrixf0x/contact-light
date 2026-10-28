@@ -98,7 +98,15 @@ export class Hud {
     this.siteText.setText(`${body.name.toUpperCase()}  ·  ${site.toUpperCase()}  ·  ${vehicle.name.toUpperCase()}`);
 
     mk("gravity", 24, 0, 11, DIM);
-    mk("hint", 24, 0, 12, DIM);
+    // Right-anchored rather than left-anchored at a fixed offset: this row
+    // keeps growing (a mute key was added after cut/full/throttle/rotate),
+    // and a left anchor far enough right to clear a short string runs the
+    // next addition straight off the edge of a 1280px viewport instead of
+    // just getting longer toward the left, where there is still room.
+    // Stopped short of the true right edge (see HINT_RIGHT_MARGIN below) so
+    // it never shares a pixel with the "more free games" link index.html
+    // pins at `right: 10px` in the same bottom corner, on every screen size.
+    mk("hint", 24, 0, 12, DIM).setOrigin(1, 0);
 
     mk("surveyLabel", 24, 396, 11, DIM).setText("SURVEY STOP");
     mk("survey", 24, 410, 20, INK);
@@ -141,8 +149,11 @@ export class Hud {
       }`
     );
 
-    this.labels.hint!.setPosition(width - 300, height - 26);
-    this.labels.hint!.setText("W/S throttle   A/D rotate   X cut   Z full");
+    // 260px clear of the right edge: wide enough that the fixed "more free
+    // games" DOM link (index.html, `right: 10px`, ~160px wide) never
+    // overlaps this row no matter how the hint text itself grows.
+    this.labels.hint!.setPosition(width - 260, height - 26);
+    this.labels.hint!.setText("W/S throttle   A/D rotate   X cut   Z full   M mute");
 
     const stale = faults?.staleAltitude_m ?? null;
     this.labels.altLabel!.setText(stale === null ? "ALTITUDE" : "ALTITUDE  STALE");

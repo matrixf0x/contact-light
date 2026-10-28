@@ -25,6 +25,7 @@ export class MenuScene extends Phaser.Scene {
   private rows: Phaser.GameObjects.Container[] = [];
   private selected = 0;
   private briefText!: Phaser.GameObjects.Text;
+  private muteBadge!: Phaser.GameObjects.Text;
 
   constructor() {
     super({ key: "Menu" });
@@ -75,6 +76,20 @@ export class MenuScene extends Phaser.Scene {
       audio.playClick();
       this.scene.start("Achievements");
     });
+
+    // The mute toggle, stacked under the achievements badge rather than
+    // competing with the mission list for space — a first-time visitor on
+    // the public web demo needs to be able to silence the game the instant
+    // they land, before they have found or flown a single mission.
+    this.muteBadge = this.add.text(width - 48, 80, "", {
+      fontFamily: FONT,
+      fontSize: "13px",
+      color: DIM,
+    });
+    this.muteBadge.setOrigin(1, 0);
+    this.muteBadge.setInteractive({ useHandCursor: true });
+    this.muteBadge.on("pointerdown", () => this.toggleMute());
+    this.updateMuteBadge();
 
     const startY = 160;
     const rowHeight = 64;
@@ -189,7 +204,7 @@ export class MenuScene extends Phaser.Scene {
     this.add.text(
       48,
       height - 48,
-      `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   T achievements   ·   in flight: left thumb throttle, right thumb rotate`,
+      `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   T achievements   M mute   ·   in flight: left thumb throttle, right thumb rotate`,
       { fontFamily: FONT, fontSize: "12px", color: DIM }
     );
 
@@ -230,8 +245,24 @@ export class MenuScene extends Phaser.Scene {
       audio.playClick();
       this.scene.start("Achievements");
     });
+    keyboard.on("keydown-M", () => this.toggleMute());
 
     this.select(0);
+  }
+
+  /** Flip the mute flag and redraw the badge. Muting plays no confirmation
+   * tone (there would be nothing to hear); unmuting does. */
+  private toggleMute(): void {
+    audio.unlock();
+    const muted = audio.toggleMuted();
+    if (!muted) audio.playClick();
+    this.updateMuteBadge();
+  }
+
+  private updateMuteBadge(): void {
+    const muted = audio.isMuted();
+    this.muteBadge.setText(muted ? "M  SOUND: OFF" : "M  SOUND: ON");
+    this.muteBadge.setColor(muted ? WARN : DIM);
   }
 
   /**
