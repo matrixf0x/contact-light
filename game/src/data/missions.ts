@@ -192,6 +192,20 @@ const SPECS: readonly MissionSpec[] = [
     brief:
       "Survey run, one tank for all three stops. Land clean at each station and lift off on whatever is left in the descent stage — there is no refuelling between them, so a heavy burn at Station 1 is paid for at Station 3.",
   },
+  {
+    id: "luna-procellarum",
+    name: "Proving Ground",
+    site: "Oceanus Procellarum",
+    bodyId: "luna",
+    vehicleId: "surveyor",
+    relief_m: 45,
+    roughness: 0.4,
+    startAltitude_m: 280,
+    startVelocityX_ms: 4,
+    startVelocityY_ms: -9,
+    brief:
+      "The first American machine to land intact on another world, six years before Apollo. Seventy kilograms of propellant is the entire margin — there is no reserve tank and nothing held back for a second attempt.",
+  },
 ];
 
 const SAMPLE_COUNT = 900;

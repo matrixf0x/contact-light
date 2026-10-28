@@ -45,6 +45,9 @@ export class BriefScene extends Phaser.Scene {
    */
   private returnTo: BackTarget = "Menu";
   private readonly owned: Phaser.GameObjects.GameObject[] = [];
+  /** Real bottom edge of the wrapped brief paragraph, set by `header()` and
+   * read by `body()` — see the comment on `body()`'s `y` for why. */
+  private briefBottom = 0;
 
   constructor() {
     super({ key: "Brief" });
@@ -93,10 +96,11 @@ export class BriefScene extends Phaser.Scene {
     this.text(48, 88, `${m.body.name.toUpperCase()}  ·  ${m.site.toUpperCase()}`, 13, DIM);
     this.text(48, 110, `${m.vehicle.name}  ·  ${m.vehicle.operator} ${m.vehicle.year}`, 13, DIM);
 
-    this.text(48, 148, m.brief, 13, DIM, {
+    const briefText = this.text(48, 148, m.brief, 13, DIM, {
       wordWrap: { width: Math.min(820, this.scale.width - 96) },
       lineSpacing: 5,
     });
+    this.briefBottom = briefText.y + briefText.height;
   }
 
   /** The part that needs the certificate. */
@@ -106,11 +110,30 @@ export class BriefScene extends Phaser.Scene {
     const leftX = 48;
     const rightX = Math.min(660, width * 0.52);
 
-    let y = 214;
+    // `y` used to start at a fixed 214, which assumed the brief paragraph
+    // above it never ran past two short wrapped lines. It does, on several
+    // real missions — confirmed live, on Mars/Phoenix's own "Thin Comfort"
+    // briefing, where the third wrapped line of the brief paragraph ran
+    // straight through "THE WORLD" and the gravity row underneath it.
+    // Starting from the paragraph's real measured bottom (never less than
+    // the original 214, so a short brief keeps its original spacing)
+    // fixes this for every mission, not just the long ones already caught.
+    let y = Math.max(214, this.briefBottom + 28);
     const row = (label: string, value: string, color = INK, note = ""): void => {
       this.text(leftX, y + 3, label, 11, FAINT);
-      this.text(leftX + 210, y, value, 15, color);
-      if (note) this.text(leftX + 400, y + 3, note, 11, DIM);
+      const valueText = this.text(leftX + 210, y, value, 15, color);
+      // The note used to sit at a fixed `leftX + 400` regardless of how wide
+      // the value next to it actually rendered — fine for a short value like
+      // "364 kg", but GEAR LIMITS's own value ("4.3 m/s down · 1.5 m/s
+      // across") is wide enough to run past that fixed column and straight
+      // through the note sitting there, on every mission's briefing,
+      // confirmed live on both Mars/Phoenix and this session's new Surveyor
+      // mission. Clearing the value's real measured width instead of a
+      // guessed offset fixes every row, not just the one caught by eye.
+      if (note) {
+        const noteX = Math.max(leftX + 400, valueText.x + valueText.width + 16);
+        this.text(noteX, y + 3, note, 11, DIM);
+      }
       y += 28;
     };
 
@@ -192,7 +215,13 @@ export class BriefScene extends Phaser.Scene {
 
   /** The certified answer, which is what makes this screen worth opening. */
   private solutionPanel(solution: MissionCertificate, x: number): void {
-    let y = 214;
+    // Same starting point as the left column (`body()`'s own `y`) rather
+    // than a second, independent fixed 214 — otherwise a long brief would
+    // push "THE WORLD" down on the left while "COMPUTED SOLUTION" stayed
+    // put on the right, leaving the two columns' headers at different
+    // heights instead of lined up the way every short-brief mission already
+    // shows them.
+    let y = Math.max(214, this.briefBottom + 28);
     this.text(x, y - 26, "COMPUTED SOLUTION", 11, DIM);
 
     const row = (label: string, value: string, color = INK): void => {
