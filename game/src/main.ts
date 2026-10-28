@@ -21,6 +21,7 @@ import { DebriefScene } from "./scenes/DebriefScene";
 import { LogScene } from "./scenes/LogScene";
 import { ContingencyScene } from "./scenes/ContingencyScene";
 import { ContingencyReportScene } from "./scenes/ContingencyReportScene";
+import { AchievementsScene } from "./scenes/AchievementsScene";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -53,6 +54,7 @@ const config: Phaser.Types.Core.GameConfig = {
     LogScene,
     ContingencyScene,
     ContingencyReportScene,
+    AchievementsScene,
   ],
   render: {
     antialias: true,

@@ -14,6 +14,7 @@ import { starGlyphs, rateRun } from "@engine/mission/rating";
 import { audio } from "../audio/AudioEngine";
 import { MISSIONS, type Mission } from "../data/missions";
 import { isSolved, parFor } from "../data/solutions";
+import { recomputeUnlocked, achievementCatalogue } from "../store/achievements";
 import { bestRunFor, listRuns } from "../store/flightLog";
 import { metCount, savedCount } from "../store/contingencyLog";
 import { boardLine } from "../ui/contingencyFormat";
@@ -54,6 +55,25 @@ export class MenuScene extends Phaser.Scene {
       fontFamily: FONT,
       fontSize: "14px",
       color: DIM,
+    });
+
+    // Pinned to the header, not stacked under the mission list with the
+    // atlas/contingency links below — this list already runs long enough on
+    // a short window that a fifth stacked block would land off-screen (the
+    // whole reason the atlas/contingency pair's own text occasionally
+    // crowds the footer on a 7-mission roster). A one-line badge next to the
+    // title stays reachable regardless of mission count or window height.
+    const trophyBadge = this.add.text(width - 48, 56, this.achievementsLine(), {
+      fontFamily: FONT,
+      fontSize: "13px",
+      color: ACCENT,
+    });
+    trophyBadge.setOrigin(1, 0);
+    trophyBadge.setInteractive({ useHandCursor: true });
+    trophyBadge.on("pointerdown", () => {
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Achievements");
     });
 
     const startY = 160;
@@ -169,7 +189,7 @@ export class MenuScene extends Phaser.Scene {
     this.add.text(
       48,
       height - 48,
-      `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   ·   in flight: left thumb throttle, right thumb rotate`,
+      `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   T achievements   ·   in flight: left thumb throttle, right thumb rotate`,
       { fontFamily: FONT, fontSize: "12px", color: DIM }
     );
 
@@ -205,6 +225,11 @@ export class MenuScene extends Phaser.Scene {
       audio.playClick();
       this.scene.start("Log");
     });
+    keyboard.on("keydown-T", () => {
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Achievements");
+    });
 
     this.select(0);
   }
@@ -233,6 +258,18 @@ export class MenuScene extends Phaser.Scene {
       savedCount(),
       CASES.length
     )}.   C`;
+  }
+
+  /**
+   * What the trophy board is offering, counted from the real catalogue —
+   * same rule as the atlas and contingency lines: the number comes from the
+   * achievements module's own catalogue plus the real unlocked set, so it
+   * can never drift from what the board itself shows.
+   */
+  private achievementsLine(): string {
+    const total = achievementCatalogue().length;
+    const unlocked = recomputeUnlocked().size;
+    return `T  ACHIEVEMENTS  ${unlocked}/${total}`;
   }
 
   private statLine(mission: Mission): string {

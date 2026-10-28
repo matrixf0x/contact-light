@@ -20,6 +20,7 @@ import type { FlightRecord } from "@engine/replay/types";
 import { audio } from "../audio/AudioEngine";
 import { getMission, type Mission } from "../data/missions";
 import { getSolution, parFor } from "../data/solutions";
+import { syncAchievements } from "../store/achievements";
 import { runsForMission } from "../store/flightLog";
 import { backLabel, backTarget, type BackTarget } from "../ui/navigation";
 import { resultTouchActions } from "../ui/touchActions";
@@ -234,6 +235,22 @@ export class ResultScene extends Phaser.Scene {
       `Run stored. ${flights} flight${flights === 1 ? "" : "s"} recorded on this mission — every one replayable.`,
       { fontFamily: FONT, fontSize: "12px", color: DIM }
     );
+
+    // The run was already written to the flight/contingency logs above (by
+    // `FlightScene`, before it started this scene), so this is reading
+    // history that already includes this landing — exactly the moment a
+    // freshly-true achievement should surface, not a moment later.
+    const freshlyUnlocked = syncAchievements();
+    freshlyUnlocked.forEach((achievement, i) => {
+      this.add
+        .text(
+          48,
+          this.scale.height - 100 - i * 20,
+          `ACHIEVEMENT UNLOCKED — ${achievement.title}`,
+          { fontFamily: FONT, fontSize: "13px", color: GOOD }
+        )
+        .setLetterSpacing(1);
+    });
 
     const keyboard = this.input.keyboard!;
     // Flying again keeps the entrance, or the second run would forget it.
