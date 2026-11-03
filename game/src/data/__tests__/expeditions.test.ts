@@ -98,9 +98,10 @@ describe("the mission registry", () => {
 
   it("leaves the authored list untouched", () => {
     // The atlas adds worlds; it must not quietly add mission-select rows.
-    // 8, not 6: the survey mission ("luna-survey-highlands") and the
-    // Surveyor mission ("luna-procellarum") are both authored too.
-    expect(MISSIONS).toHaveLength(8);
+    // 11, not 6: the survey mission ("luna-survey-highlands"), the Surveyor
+    // mission ("luna-procellarum"), and the Ceres/Mercury/Pluto missions
+    // ("ceres-occator", "mercury-caloris", "pluto-sputnik") are all authored too.
+    expect(MISSIONS).toHaveLength(11);
     expect(MISSIONS.every((m) => !isKnownExpeditionId(m.id))).toBe(true);
   });
 });

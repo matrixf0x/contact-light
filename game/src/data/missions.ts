@@ -206,6 +206,48 @@ const SPECS: readonly MissionSpec[] = [
     brief:
       "The first American machine to land intact on another world, six years before Apollo. Seventy kilograms of propellant is the entire margin — there is no reserve tank and nothing held back for a second attempt.",
   },
+  {
+    id: "ceres-occator",
+    name: "Bright Floor",
+    site: "Occator Crater",
+    bodyId: "ceres",
+    vehicleId: "surveyor",
+    relief_m: 55,
+    roughness: 0.38,
+    startAltitude_m: 280,
+    startVelocityX_ms: 6,
+    startVelocityY_ms: -7,
+    brief:
+      "The same seventy kilograms of propellant that left no reserve on the Moon, now at a sixth of the Moon's gravity — 0.27 against 1.62 metres per second squared. Surveyor was built with nothing held back for a second attempt; here, for once, there is room to spare.",
+  },
+  {
+    id: "mercury-caloris",
+    name: "Same Number",
+    site: "Caloris Basin",
+    bodyId: "mercury",
+    vehicleId: "phoenix",
+    relief_m: 110,
+    roughness: 0.48,
+    startAltitude_m: 380,
+    startVelocityX_ms: -7,
+    startVelocityY_ms: -11,
+    brief:
+      "Phoenix was sized to just barely hold itself up against Mars's 3.72 metres per second squared. Mercury's is 3.7 — almost the same number. What's different is that nothing here has ever had an atmosphere to fight you down, and the ground reads 440 kelvin.",
+  },
+  {
+    id: "pluto-sputnik",
+    name: "Blind Flat",
+    site: "Sputnik Planitia",
+    bodyId: "pluto",
+    vehicleId: "vikram",
+    relief_m: 18,
+    roughness: 0.2,
+    startAltitude_m: 240,
+    startVelocityX_ms: 4,
+    startVelocityY_ms: -5,
+    brief:
+      "Nitrogen ice, flat enough that New Horizons found no craters on it at all. Vikram's gear is the least forgiving in the roster — 2 metres a second, 12 degrees of tilt — and for once the ground gives you no landmark to help find the one patch that qualifies.",
+  },
 ];
 
 const SAMPLE_COUNT = 900;
