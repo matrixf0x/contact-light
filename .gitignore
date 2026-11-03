@@ -9,3 +9,7 @@ coverage/
 dist-electron/
 steampipe/output/
 steampipe/content/
+
+# itch.io build output — the real deliverable is the zip in game/store/itch/,
+# rebuilt from this each time the itch package is refreshed.
+dist-itch/
