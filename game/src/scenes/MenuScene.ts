@@ -22,23 +22,20 @@ import { fitAbove, rowsThatFit } from "../ui/layout";
 import { DIM, FONT, GOOD as ACCENT, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
-const LIST_TOP = 160;
-const ROW_HEIGHT = 64;
+const LIST_TOP_DEFAULT = 160;
+const ROW_HEIGHT_DEFAULT = 64;
+const MARGIN = 48;
 
 /**
- * Fixed room reserved below the mission list for the atlas link, the
- * contingency link, the selected mission's brief text, and the keyboard
- * legend — in that order, every one of them below the list rather than
- * scrolling with it. Both link descriptions wrap to at most two lines at
- * any width this game supports, so a generous constant budget here is
- * bounded, not guessed, and it is what lets the mission list itself cap
- * its row count (see `visibleRows`) instead of silently running this block
- * off the bottom of a real browser window the way a growing roster once
- * did — confirmed live, on a plain 1280x800 tab with no resizing, where an
- * 8th authored mission pushed CONTINGENCIES straight into the footer's own
- * keyboard legend.
+ * Below this real content width (window width minus both margins), neither
+ * a mission row's side-by-side "best run" column nor the header's top-right
+ * achievements/mute badges have room to sit beside the text they'd share a
+ * line with — `marker + title/site/stats` plus an 80-100px "best" column
+ * needs roughly 640px of row width, and the header title at a readable size
+ * needs the same width back from the badges. Below it, both switch to a
+ * stacked layout instead of a side-by-side one.
  */
-const TRAILER_GUARD = 300;
+const NARROW_WIDTH = 560;
 
 export class MenuScene extends Phaser.Scene {
   private rows: Phaser.GameObjects.Container[] = [];
@@ -46,6 +43,11 @@ export class MenuScene extends Phaser.Scene {
   private scrollTop = 0;
   private briefText!: Phaser.GameObjects.Text;
   private muteBadge!: Phaser.GameObjects.Text;
+  private listTop = LIST_TOP_DEFAULT;
+  private rowHeight = ROW_HEIGHT_DEFAULT;
+  private narrowRow = false;
+  private rowContentWidth = 640;
+  private trailerGuard = 300;
 
   constructor() {
     super({ key: "Menu" });
@@ -65,32 +67,57 @@ export class MenuScene extends Phaser.Scene {
     this.scrollTop = 0;
     teardownOnShutdown(this, () => this.shutdown());
 
-    this.add
-      .text(48, 48, "CONTACT LIGHT", {
-        fontFamily: FONT,
-        fontSize: "38px",
-        color: INK,
-      })
-      .setLetterSpacing(6);
+    // Every text block on this screen is sized against the *real* window
+    // width, read fresh on every `create` rather than assumed to be the
+    // desktop width this layout was first built at. `Scale.RESIZE` (see
+    // `main.ts`) hands this scene whatever the viewport actually is —
+    // narrow portrait phones included — and a fixed-width draw call that
+    // ignores that is what used to run mission stats, the atlas/contingency
+    // copy and the keyboard legend straight off the right edge of a 390px
+    // canvas: confirmed live, in a 390x844 (iPhone-class) viewport, where
+    // every one of those ran past the edge or, once wrapped, piled up on
+    // top of the brief text and footer legend because the fixed vertical
+    // budget below the list (the old constant `TRAILER_GUARD`) was tuned
+    // for the two-line wraps desktop width produces, not the four-and-five
+    // line wraps a 390px width produces from the same sentences.
+    const contentWidth = Math.max(220, width - MARGIN * 2);
+    const textWrapWidth = Math.min(760, contentWidth);
+    const narrow = contentWidth < NARROW_WIDTH;
 
-    this.add.text(48, 96, "A landing simulator for the real solar system", {
+    // The title used a fixed 38px + 6px letter-spacing on every width. On a
+    // narrow phone that alone already ran "CONTACT LIGHT" past the right
+    // edge, before the top-right badges are even in the picture. Shrunk to
+    // fit — in whole monospace steps, scaling the letter-spacing down with
+    // it so a tight size doesn't leave disproportionate gaps — rather than
+    // wrapped, because a two-line wordmark reads worse than a smaller
+    // single line one does.
+    const title = this.add.text(MARGIN, 48, "CONTACT LIGHT", {
+      fontFamily: FONT,
+      fontSize: "38px",
+      color: INK,
+    });
+    title.setLetterSpacing(6);
+    if (narrow) this.shrinkTitleToFit(title, contentWidth, 18, 6, 38);
+
+    const subtitle = this.add.text(MARGIN, title.y + title.height + 8, "A landing simulator for the real solar system", {
       fontFamily: FONT,
       fontSize: "14px",
       color: DIM,
+      wordWrap: { width: contentWidth },
+      lineSpacing: 4,
     });
 
-    // Pinned to the header, not stacked under the mission list with the
-    // atlas/contingency links below — this list already runs long enough on
-    // a short window that a fifth stacked block would land off-screen (the
-    // whole reason the atlas/contingency pair's own text occasionally
-    // crowds the footer on a 7-mission roster). A one-line badge next to the
-    // title stays reachable regardless of mission count or window height.
-    const trophyBadge = this.add.text(width - 48, 56, this.achievementsLine(), {
+    // On a wide window the achievements/mute badges sit top-right, beside
+    // the title, exactly as before. On a narrow one there is no room beside
+    // a readable-sized title for them, so they move below the header block
+    // instead — stacked, left-aligned, still above the mission list — never
+    // overlapping it the way a fixed top-right position did once the title
+    // beside it needed real width back.
+    const trophyBadge = this.add.text(0, 0, this.achievementsLine(), {
       fontFamily: FONT,
       fontSize: "13px",
       color: ACCENT,
     });
-    trophyBadge.setOrigin(1, 0);
     trophyBadge.setInteractive({ useHandCursor: true });
     trophyBadge.on("pointerdown", () => {
       audio.unlock();
@@ -98,23 +125,44 @@ export class MenuScene extends Phaser.Scene {
       this.scene.start("Achievements");
     });
 
-    // The mute toggle, stacked under the achievements badge rather than
-    // competing with the mission list for space — a first-time visitor on
-    // the public web demo needs to be able to silence the game the instant
-    // they land, before they have found or flown a single mission.
-    this.muteBadge = this.add.text(width - 48, 80, "", {
+    this.muteBadge = this.add.text(0, 0, "", {
       fontFamily: FONT,
       fontSize: "13px",
       color: DIM,
     });
-    this.muteBadge.setOrigin(1, 0);
     this.muteBadge.setInteractive({ useHandCursor: true });
     this.muteBadge.on("pointerdown", () => this.toggleMute());
     this.updateMuteBadge();
 
-    this.buildRows();
+    let headerBottom: number;
+    if (narrow) {
+      trophyBadge.setPosition(MARGIN, subtitle.y + subtitle.height + 12);
+      this.muteBadge.setPosition(MARGIN, trophyBadge.y + trophyBadge.height + 6);
+      headerBottom = this.muteBadge.y + this.muteBadge.height;
+    } else {
+      trophyBadge.setPosition(width - MARGIN, 56).setOrigin(1, 0);
+      this.muteBadge.setPosition(width - MARGIN, 80).setOrigin(1, 0);
+      headerBottom = subtitle.y + subtitle.height;
+    }
 
-    const textWrapWidth = Math.min(760, width - 96);
+    // Real content height from here down, not the old fixed `LIST_TOP = 160`
+    // — a wrapped two-line subtitle, or the relocated badges, on a narrow
+    // phone need more room above the mission list than a single-line
+    // desktop header does.
+    this.listTop = Math.max(LIST_TOP_DEFAULT, headerBottom + 24);
+
+    // Below `NARROW_WIDTH` there is no room for the desktop row's side
+    // "best run" column (`x = 560` inside a row assumed to be 640px wide,
+    // i.e. an absolute x of ~608 — comfortably past the right edge of any
+    // phone-width canvas). Stacked rows wrap the site/stats text and move
+    // the best-run line underneath instead, and need more per-row height to
+    // do it — measured once against the longest real mission text at this
+    // width, not guessed, so no mission's row can overflow into the next.
+    this.rowContentWidth = contentWidth;
+    this.narrowRow = narrow;
+    this.rowHeight = this.narrowRow
+      ? this.measureNarrowRowHeight(contentWidth)
+      : ROW_HEIGHT_DEFAULT;
 
     // The way out of the authored missions and into the rest of the
     // catalogue, plus the contingency board. Both used to be placed a fixed
@@ -177,19 +225,60 @@ export class MenuScene extends Phaser.Scene {
     const contingencyBlockHeight = 24 + contingencyLineText.height;
     const combinedHeight = atlasBlockHeight + 20 + contingencyBlockHeight;
 
-    // The brief text's own long-standing budget: it has always sat 92px
-    // above the footer legend (`height - 140` vs `height - 48`). Reusing
-    // that proven gap, rather than inventing a new one, is what keeps this
-    // block from ever reaching down into either of them.
-    const footerHintY = height - 48;
-    const briefReservedHeight = 92;
+    // The footer legend used to be one line at any width, so a fixed
+    // `height - 48` always cleared it. At a narrow width it wraps to several
+    // lines instead (see `wordWrap` below), so its real reserved height is
+    // measured — off-screen first, at y=0 — rather than assumed to still be
+    // one line tall.
+    const footerLegendText = `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   T achievements   M mute   ·   in flight: left thumb throttle, right thumb rotate`;
+    const footerLegend = this.add.text(48, 0, footerLegendText, {
+      fontFamily: FONT,
+      fontSize: "12px",
+      color: DIM,
+      wordWrap: { width: contentWidth },
+      lineSpacing: 4,
+    });
+    const footerHintY = height - 24 - footerLegend.height;
+    footerLegend.setY(footerHintY);
+
+    // The brief text's own box similarly used a fixed 92px budget, tuned
+    // for the one-to-two lines a mission brief wraps to at desktop width.
+    // At a narrow width the same sentence can wrap to twice that many
+    // lines, so the budget is measured against the longest real brief at
+    // this width instead of assumed.
+    const briefReservedHeight = Math.max(92, this.measureMaxBriefHeight(textWrapWidth) + 16);
     const footerZoneTop = footerHintY - briefReservedHeight - 20;
 
-    // Capped, not `MISSIONS.length * ROW_HEIGHT` — the list itself now stops
-    // drawing rows once it runs out of the room `TRAILER_GUARD` reserves
-    // (see `visibleRows`/`buildRows`), so this always lines up with the
-    // bottom of whatever actually got drawn, on any roster size.
-    const listBottom = LIST_TOP + this.visibleRows() * ROW_HEIGHT;
+    // The real room available below the mission list for the atlas link,
+    // the contingency link, the brief text and the footer legend — replacing
+    // the old fixed `TRAILER_GUARD` constant that assumed every one of those
+    // blocks stayed within the two-line wraps a desktop width produces. Each
+    // of those blocks is now measured at the *real* width above, so this
+    // guard is exact rather than guessed, and `visibleRows`/`buildRows`
+    // shrink the mission list itself — rather than let it collide with any
+    // of them — on any width this narrow enough to need more room.
+    // `height - footerZoneTop` alone only covers the brief text and footer
+    // legend below `footerZoneTop` — it leaves out the atlas+contingency
+    // block itself, which sits *above* `footerZoneTop` in the same reserved
+    // region (`atlasPreferredTop = listBottom + 14`, see below). Omitting it
+    // was exactly the bug that showed up live at a narrow width: the mission
+    // list claimed rows right up to (near) the brief text's own floor, with
+    // nowhere left for the now-taller (more line-wrapped) atlas+contingency
+    // block in between, so `fitAbove` had no choice but to overlap it with
+    // the list and the brief text underneath it.
+    // The extra +20 beyond `combinedHeight + 14` covers `fitAbove`'s own
+    // `minTop` floor (`listBottom + 4`, 10px looser than the `+14` used for
+    // `atlasPreferredTop` above) plus a little real rounding slack from
+    // wrapped-text height measurements — without it, a block landing
+    // exactly at that `minTop` clamp could still touch or shade into the
+    // brief text 1-2px below it instead of clearing it outright.
+    this.trailerGuard = height - footerZoneTop + combinedHeight + 14 + 20;
+
+    // Capped, not `MISSIONS.length * this.rowHeight` — the list itself now
+    // stops drawing rows once it runs out of the room `this.trailerGuard`
+    // reserves (see `visibleRows`/`buildRows`), so this always lines up with
+    // the bottom of whatever actually got drawn, on any roster size.
+    const listBottom = this.listTop + this.visibleRows() * this.rowHeight;
     const atlasPreferredTop = listBottom + 14;
     const atlasTop = fitAbove(atlasPreferredTop, combinedHeight, footerZoneTop, listBottom + 4);
 
@@ -200,7 +289,7 @@ export class MenuScene extends Phaser.Scene {
     boardTitle.setY(boardY);
     contingencyLineText.setY(boardY + 24);
 
-    this.briefText = this.add.text(48, height - 140, "", {
+    this.briefText = this.add.text(48, footerZoneTop + 20, "", {
       fontFamily: FONT,
       fontSize: "13px",
       color: DIM,
@@ -208,12 +297,7 @@ export class MenuScene extends Phaser.Scene {
       lineSpacing: 5,
     });
 
-    this.add.text(
-      48,
-      height - 48,
-      `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   T achievements   M mute   ·   in flight: left thumb throttle, right thumb rotate`,
-      { fontFamily: FONT, fontSize: "12px", color: DIM }
-    );
+    this.buildRows();
 
     const keyboard = this.input.keyboard!;
     keyboard.on("keydown-DOWN", () => {
@@ -326,27 +410,135 @@ export class MenuScene extends Phaser.Scene {
   /** Rows the current window has room for. Read fresh: a reload can land on
    * a different window size than the last visit did. */
   private visibleRows(): number {
-    return rowsThatFit(this.scale.height, LIST_TOP, ROW_HEIGHT, TRAILER_GUARD, MISSIONS.length);
+    return rowsThatFit(
+      this.scale.height,
+      this.listTop,
+      this.rowHeight,
+      this.trailerGuard,
+      MISSIONS.length
+    );
+  }
+
+  /**
+   * How tall a stacked (narrow-width) mission row needs to be so none of its
+   * wrapped site/stats text — or the best-run line stacked beneath it — can
+   * ever run into the next row.
+   *
+   * Measured once, off-screen, against every real mission's site and stats
+   * text at the given wrap width rather than guessed: missions differ in how
+   * many words their site name or stat line carries, so the tallest one sets
+   * the uniform row height every row uses, with a little slack left over for
+   * the shorter ones rather than a tight fit that a future mission could
+   * still overrun.
+   */
+  private measureNarrowRowHeight(contentWidth: number): number {
+    const wrapWidth = Math.max(120, contentWidth - 28);
+    const probe = this.add.text(0, 0, "", {
+      fontFamily: FONT,
+      fontSize: "12px",
+      wordWrap: { width: wrapWidth },
+      lineSpacing: 3,
+    });
+
+    let maxSiteHeight = 0;
+    for (const mission of MISSIONS) {
+      probe.setText(`${mission.body.name}  ·  ${mission.site}`);
+      maxSiteHeight = Math.max(maxSiteHeight, probe.height);
+    }
+
+    probe.setFontSize(11);
+    let maxStatsHeight = 0;
+    for (const mission of MISSIONS) {
+      probe.setText(this.statLine(mission));
+      maxStatsHeight = Math.max(maxStatsHeight, probe.height);
+    }
+
+    probe.destroy();
+
+    const titleHeight = 22;
+    const siteGap = 4;
+    const statsGap = 4;
+    const bestHeight = 18;
+    const bottomPadding = 16;
+    return (
+      titleHeight + siteGap + maxSiteHeight + statsGap + maxStatsHeight + statsGap + bestHeight + bottomPadding
+    );
+  }
+
+  /**
+   * How tall the brief-text box needs to be at the real wrap width, measured
+   * against the longest authored mission brief rather than the fixed 92px
+   * budget tuned for the one-to-two lines a desktop width wraps those
+   * sentences to.
+   */
+  private measureMaxBriefHeight(wrapWidth: number): number {
+    const probe = this.add.text(0, 0, "", {
+      fontFamily: FONT,
+      fontSize: "13px",
+      wordWrap: { width: wrapWidth },
+      lineSpacing: 5,
+    });
+
+    let maxHeight = 0;
+    for (const mission of MISSIONS) {
+      probe.setText(mission.brief);
+      maxHeight = Math.max(maxHeight, probe.height);
+    }
+
+    probe.destroy();
+    return maxHeight;
+  }
+
+  /**
+   * Shrinks a letter-spaced title's font size (in whole steps) until it fits
+   * inside `maxWidth`, down to `minSize`, scaling the letter spacing down
+   * with it on every step.
+   *
+   * Scaling only the font size and fixing letter spacing at its original
+   * value would undercount: a 6px gap between 12 character pairs is 72px on
+   * its own, so measuring against the shrunk font size alone while that gap
+   * stayed fixed never converged on a small enough width to actually fit a
+   * narrow phone.
+   */
+  private shrinkTitleToFit(
+    text: Phaser.GameObjects.Text,
+    maxWidth: number,
+    minSize: number,
+    baseLetterSpacing: number,
+    baseSize: number
+  ): void {
+    let size = baseSize;
+    while (text.width > maxWidth && size > minSize) {
+      size -= 1;
+      text.setFontSize(size);
+      text.setLetterSpacing(Math.max(1, Math.round((baseLetterSpacing * size) / baseSize)));
+    }
   }
 
   /**
    * (Re)draw the mission rows for the current scroll position.
    *
-   * Only the rows that fit above `TRAILER_GUARD` are built — on an 8-mission
-   * roster and a short window that can be fewer than all of them, same as
-   * the atlas's own list. The keyboard and pointer selection below keeps
-   * whichever one is selected inside this window, scrolling it back into
-   * view rather than ever truncating it silently.
+   * Only the rows that fit above `this.trailerGuard` are built — on an
+   * 8-mission roster and a short window that can be fewer than all of them,
+   * same as the atlas's own list. The keyboard and pointer selection below
+   * keeps whichever one is selected inside this window, scrolling it back
+   * into view rather than ever truncating it silently.
+   *
+   * Below `NARROW_WIDTH` (`this.narrowRow`), the site/stats text wraps
+   * instead of running fixed-width past the right edge, and the best-run
+   * line moves underneath them instead of sitting in a side column at a
+   * fixed `x = 560` that a narrow canvas does not have.
    */
   private buildRows(): void {
     for (const row of this.rows) row.destroy();
     this.rows = [];
 
     const visible = Math.min(this.visibleRows(), MISSIONS.length - this.scrollTop);
+    const wrapWidth = Math.max(120, this.rowContentWidth - 28);
     for (let i = 0; i < visible; i++) {
       const index = this.scrollTop + i;
       const mission = MISSIONS[index]!;
-      const container = this.add.container(48, LIST_TOP + i * ROW_HEIGHT);
+      const container = this.add.container(48, this.listTop + i * this.rowHeight);
 
       const marker = this.add.text(0, 6, "", {
         fontFamily: FONT,
@@ -364,27 +556,39 @@ export class MenuScene extends Phaser.Scene {
         fontFamily: FONT,
         fontSize: "12px",
         color: DIM,
+        ...(this.narrowRow ? { wordWrap: { width: wrapWidth }, lineSpacing: 3 } : {}),
       });
 
-      const stats = this.add.text(28, 42, this.statLine(mission), {
+      const statsY = this.narrowRow ? 24 + site.height + 4 : 42;
+      const stats = this.add.text(28, statsY, this.statLine(mission), {
         fontFamily: FONT,
         fontSize: "11px",
         color: DIM,
+        ...(this.narrowRow ? { wordWrap: { width: wrapWidth }, lineSpacing: 3 } : {}),
       });
 
       // Your standing on this mission, from the flight log. Drawn from the
       // stored record rather than a separate progress blob, so it can never
-      // disagree with the run it came from.
-      const best = this.add.text(560, 8, this.bestLine(mission), {
-        fontFamily: FONT,
-        fontSize: "13px",
-        color: DIM,
-      });
+      // disagree with the run it came from. Beside the stats on a wide
+      // window (the room the original side column needs); stacked below
+      // them on a narrow one, where that column would run off the canvas.
+      const best = this.narrowRow
+        ? this.add.text(28, statsY + stats.height + 4, this.bestLine(mission), {
+            fontFamily: FONT,
+            fontSize: "13px",
+            color: DIM,
+          })
+        : this.add.text(560, 8, this.bestLine(mission), {
+            fontFamily: FONT,
+            fontSize: "13px",
+            color: DIM,
+          });
 
       container.add([marker, title, site, stats, best]);
-      container.setSize(640, ROW_HEIGHT);
+      const hitWidth = this.narrowRow ? this.rowContentWidth : 640;
+      container.setSize(hitWidth, this.rowHeight);
       container.setInteractive(
-        new Phaser.Geom.Rectangle(0, 0, 640, ROW_HEIGHT),
+        new Phaser.Geom.Rectangle(0, 0, hitWidth, this.rowHeight),
         Phaser.Geom.Rectangle.Contains
       );
       container.on("pointerover", () => this.select(index));
