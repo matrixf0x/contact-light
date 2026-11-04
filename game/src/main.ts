@@ -22,6 +22,7 @@ import { LogScene } from "./scenes/LogScene";
 import { ContingencyScene } from "./scenes/ContingencyScene";
 import { ContingencyReportScene } from "./scenes/ContingencyReportScene";
 import { AchievementsScene } from "./scenes/AchievementsScene";
+import { mountStoreLink } from "./ui/storeLink";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -63,3 +64,8 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 new Phaser.Game(config);
+
+// Outside the canvas, same pattern as the `#more-games` anchor it sits
+// opposite: a tiny bit of DOM the player sees on every scene, no Phaser
+// involved. See src/ui/storeLink.ts.
+mountStoreLink();
