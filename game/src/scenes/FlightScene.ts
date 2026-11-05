@@ -167,6 +167,20 @@ export class FlightScene extends Phaser.Scene {
     this.hud = new Hud(this, m.vehicle, m.body, m.site);
     this.controls = new Controls(this);
 
+    // TEMP CAPTURE HOOK (dev-only, never ships — `DEV` is false under
+    // `vite build`/`build:electron`/`build:itch`; no `vite/client` types are
+    // configured for this package, hence the cast rather than a global
+    // `ImportMetaEnv` augmentation). Exposes live flight state for
+    // `scripts/trailer-capture/capture.mjs`'s scripted footage capture.
+    const isDev = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV ?? false;
+    if (isDev) {
+      (window as unknown as { __lander?: unknown }).__lander = {
+        getState: () => this.flight.getState(),
+        throttlePosition: () => this.controls.throttlePosition(),
+        maxThrust_N: m.vehicle.maxThrust_N,
+      };
+    }
+
     // A contingency gets the fault layer and the caution and warning panel.
     // The vehicle it flies is the one the mission carries, which for a case
     // with a part-filled tank is already derated — so the abort computation
