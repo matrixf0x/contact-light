@@ -7,19 +7,29 @@
  */
 import Phaser from "phaser";
 
+import { getBody } from "@engine/bodies/catalog";
 import { escapeVelocity } from "@engine/bodies/environment";
 import { CASES } from "@engine/contingency";
-import { surveyCatalogue } from "@engine/expedition";
+import {
+  dailyExpeditionAt,
+  millisUntilNextDaily,
+  surveyCatalogue,
+  type ExpeditionRef,
+} from "@engine/expedition";
+import { getVehicle } from "@engine/sim/vehicles";
 import { starGlyphs, rateRun } from "@engine/mission/rating";
 import { audio } from "../audio/AudioEngine";
+import { expeditionIdFor } from "../data/expeditions";
 import { MISSIONS, type Mission } from "../data/missions";
 import { isSolved, parFor } from "../data/solutions";
 import { recomputeUnlocked, achievementCatalogue } from "../store/achievements";
+import { dailyStreakAt } from "../store/dailyStreak";
 import { bestRunFor, listRuns } from "../store/flightLog";
 import { metCount, savedCount } from "../store/contingencyLog";
+import { countdown } from "../ui/atlasFormat";
 import { boardLine } from "../ui/contingencyFormat";
 import { fitAbove, rowsThatFit } from "../ui/layout";
-import { DIM, FONT, GOOD as ACCENT, INK, WARN } from "../ui/theme";
+import { BAD, DIM, FONT, GOOD as ACCENT, GOOD, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
 const LIST_TOP_DEFAULT = 160;
@@ -49,6 +59,12 @@ export class MenuScene extends Phaser.Scene {
   private rowContentWidth = 640;
   private trailerGuard = 300;
 
+  /** Today's certified daily, resolved once per visit in `buildDailyCard`. */
+  private daily: ExpeditionRef | null = null;
+  private dailyTitle!: Phaser.GameObjects.Text;
+  private dailyLine!: Phaser.GameObjects.Text;
+  private dailyNote!: Phaser.GameObjects.Text;
+
   constructor() {
     super({ key: "Menu" });
   }
@@ -65,6 +81,7 @@ export class MenuScene extends Phaser.Scene {
     this.rows = [];
     this.selected = 0;
     this.scrollTop = 0;
+    this.daily = null;
     teardownOnShutdown(this, () => this.shutdown());
 
     // Every text block on this screen is sized against the *real* window
@@ -145,11 +162,28 @@ export class MenuScene extends Phaser.Scene {
       headerBottom = subtitle.y + subtitle.height;
     }
 
+    // The daily descent, as a persistent card between the header and the
+    // mission list rather than a line buried inside the atlas. The research
+    // that picked this over the other candidates was specific: Lunar Lander
+    // Beyond's own reviewers sit at ~42-45% positive naming the exact gap —
+    // "no endless mode... nothing beyond the campaign" — and this game has
+    // had the endless half of that (every certified pairing the catalogue
+    // can fly, one per UTC day, already built in `engine/expedition/`) since
+    // the atlas shipped. What it never had was a reason to open the atlas at
+    // all on an ordinary visit: the only way to find the daily was to go
+    // looking for it. A card on the first screen a player sees every single
+    // session is the whole fix, and it costs nothing new to build it out of.
+    const dailyCardTop = headerBottom + 20;
+    const dailyCardHeight = this.buildDailyCard(dailyCardTop, textWrapWidth);
+
     // Real content height from here down, not the old fixed `LIST_TOP = 160`
-    // — a wrapped two-line subtitle, or the relocated badges, on a narrow
-    // phone need more room above the mission list than a single-line
-    // desktop header does.
-    this.listTop = Math.max(LIST_TOP_DEFAULT, headerBottom + 24);
+    // — a wrapped two-line subtitle, the relocated badges, or the daily
+    // card's own now-resolved text, on a narrow phone need more room above
+    // the mission list than a single-line desktop header does.
+    this.listTop = Math.max(
+      LIST_TOP_DEFAULT,
+      dailyCardTop + dailyCardHeight + 24
+    );
 
     // Below `NARROW_WIDTH` there is no room for the desktop row's side
     // "best run" column (`x = 560` inside a row assumed to be 640px wide,
@@ -230,7 +264,7 @@ export class MenuScene extends Phaser.Scene {
     // lines instead (see `wordWrap` below), so its real reserved height is
     // measured — off-screen first, at y=0 — rather than assumed to still be
     // one line tall.
-    const footerLegendText = `TAP a mission, or ARROWS + ENTER.  A atlas   C contingencies   L flight log (${listRuns().length})   T achievements   M mute   ·   in flight: left thumb throttle, right thumb rotate`;
+    const footerLegendText = `TAP a mission, or ARROWS + ENTER.  D daily descent   A atlas   C contingencies   L flight log (${listRuns().length})   T achievements   M mute   ·   in flight: left thumb throttle, right thumb rotate`;
     const footerLegend = this.add.text(48, 0, footerLegendText, {
       fontFamily: FONT,
       fontSize: "12px",
@@ -337,8 +371,111 @@ export class MenuScene extends Phaser.Scene {
       this.scene.start("Achievements");
     });
     keyboard.on("keydown-M", () => this.toggleMute());
+    keyboard.on("keydown-D", () => this.launchDaily());
 
     this.select(0);
+  }
+
+  /**
+   * The daily descent card.
+   *
+   * Certifying it is closed-form arithmetic over the catalogue (see
+   * `engine/expedition/daily.ts`), not a simulated flight, so unlike a mission
+   * list row it costs nothing to resolve synchronously on every visit to this
+   * screen rather than deferred a tick the way the atlas's own copy of this
+   * same card does — deferring it here would mean the layout below it (the
+   * mission list's own top) is computed against a guess at this block's
+   * height instead of its real one, which is exactly the class of bug this
+   * scene's own width-handling comments already warn about repeatedly.
+   *
+   * Returns the real height of the block, so the caller can place the
+   * mission list below it without guessing.
+   */
+  private buildDailyCard(top: number, wrapWidth: number): number {
+    this.dailyTitle = this.add.text(MARGIN, top, "DESCENT OF THE DAY", {
+      fontFamily: FONT,
+      fontSize: "18px",
+      color: ACCENT,
+    });
+    this.dailyTitle.setInteractive({ useHandCursor: true });
+    this.dailyTitle.on("pointerdown", () => this.launchDaily());
+
+    this.dailyLine = this.add.text(MARGIN, top + 24, "", {
+      fontFamily: FONT,
+      fontSize: "14px",
+      color: DIM,
+    });
+    this.dailyNote = this.add.text(MARGIN, top + 46, "", {
+      fontFamily: FONT,
+      fontSize: "12px",
+      color: DIM,
+      wordWrap: { width: wrapWidth },
+      lineSpacing: 4,
+    });
+
+    const now = Date.now();
+    this.daily = dailyExpeditionAt(now);
+
+    if (!this.daily) {
+      // Only reachable if nothing in the catalogue certifies — the roster or
+      // the certifier would have to be broken. Say so rather than pointing
+      // "D" at a mission that does not exist.
+      this.dailyLine.setText("NO CERTIFIED DESCENT TODAY").setColor(BAD);
+      this.dailyNote.setText("Nothing in the catalogue certified today.");
+    } else {
+      const body = getBody(this.daily.bodyId);
+      const vehicle = getVehicle(this.daily.vehicleId);
+      this.dailyLine
+        .setText(`${body.name.toUpperCase()}  ·  ${vehicle.name.toUpperCase()}`)
+        .setColor(GOOD);
+      this.dailyNote.setText(this.dailyNoteLine(this.daily, now));
+    }
+
+    const blockBottom = Math.max(
+      this.dailyLine.y + this.dailyLine.height,
+      this.dailyNote.y + this.dailyNote.height
+    );
+    return blockBottom - top;
+  }
+
+  /**
+   * The daily's status line: your standing on it, your streak, and the
+   * countdown to tomorrow's — the same three facts the atlas's own daily
+   * row already shows, plus the streak the atlas row does not carry.
+   */
+  private dailyNoteLine(ref: ExpeditionRef, now: number): string {
+    const best = bestRunFor(expeditionIdFor(ref));
+    const standing = best ? `your best ${best.outcome.score}` : "not yet flown";
+    return `${standing}   ·   ${this.streakLine(now)}   ·   new descent in ${countdown(
+      millisUntilNextDaily(now)
+    )}   ·   press D`;
+  }
+
+  /**
+   * The streak as one short phrase.
+   *
+   * Derived entirely from the flight log (see `store/dailyStreak.ts`) — there
+   * is nothing to go stale, because there is nothing stored beyond the runs
+   * already shown on the mission rows below. A streak still alive but not
+   * yet extended today reads as "today not flown yet" without saying so
+   * twice: the line right next to this one already says "not yet flown" when
+   * that is true.
+   */
+  private streakLine(now: number): string {
+    const streak = dailyStreakAt(now);
+    if (streak.current === 0 && streak.longest === 0) return "no streak yet";
+    if (streak.current === 0) return `streak broken · best ${streak.longest}d`;
+    const best = streak.longest > streak.current ? ` (best ${streak.longest}d)` : "";
+    return `streak ${streak.current}d${best}`;
+  }
+
+  /** Jump straight into the daily, bypassing the atlas entirely — the whole
+   * point of putting this card on the first screen rather than the second. */
+  private launchDaily(): void {
+    if (!this.daily) return;
+    audio.unlock();
+    audio.playClick();
+    this.scene.start("Brief", { missionId: expeditionIdFor(this.daily), returnTo: "Menu" });
   }
 
   /** Flip the mute flag and redraw the badge. Muting plays no confirmation
