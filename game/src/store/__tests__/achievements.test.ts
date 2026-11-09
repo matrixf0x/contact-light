@@ -6,8 +6,8 @@
  * tests exercise that read against real fixtures shaped like the stores it
  * reads from, and the "only toast once" rule the result screen depends on.
  */
-import { BODIES } from "@engine/bodies/catalog";
 import { CASES } from "@engine/contingency";
+import { surveyCatalogue } from "@engine/expedition";
 import { RECORD_VERSION } from "@engine/replay/record";
 import type { FlightRecord } from "@engine/replay/types";
 import { MISSIONS } from "../../data/missions";
@@ -141,17 +141,46 @@ describe("recomputeUnlocked", () => {
     expect(achievements.recomputeUnlocked().has("multi-world-pilot")).toBe(true);
   });
 
-  it("unlocks grand-tour only once every real catalogue body has an intact landing", () => {
+  it("unlocks grand-tour only once every landable catalogue body has an intact landing", () => {
     const { flightLog, achievements } = loadStores();
-    const allButOne = BODIES.slice(0, -1);
-    allButOne.forEach((body, i) => {
-      flightLog.saveRun(record({ bodyId: body.id, finalHash: hex(i) }));
+
+    // Real survey, not the full 27-body catalogue: three bodies (Eros, Bennu,
+    // 67P) have no vehicle in the roster that can land there at all — see
+    // achievements.ts's `LANDABLE_BODY_IDS` comment. A test that demanded a
+    // landing on one of those (as this one used to, via `BODIES` directly)
+    // would be asserting a real player could never actually earn this
+    // achievement, which is the exact bug this fixture now guards against.
+    const landableIds = surveyCatalogue()
+      .filter((survey) => !survey.unreachable)
+      .map((survey) => survey.body.id);
+    expect(landableIds.length).toBeGreaterThan(0);
+
+    const allButOne = landableIds.slice(0, -1);
+    allButOne.forEach((bodyId, i) => {
+      flightLog.saveRun(record({ bodyId, finalHash: hex(i) }));
     });
     expect(achievements.recomputeUnlocked().has("grand-tour")).toBe(false);
 
-    const last = BODIES[BODIES.length - 1] as { id: string };
-    flightLog.saveRun(record({ bodyId: last.id, finalHash: hex(allButOne.length) }));
+    const last = landableIds[landableIds.length - 1] as string;
+    flightLog.saveRun(record({ bodyId: last, finalHash: hex(allButOne.length) }));
     expect(achievements.recomputeUnlocked().has("grand-tour")).toBe(true);
+  });
+
+  it("never unlocks grand-tour against a body the roster cannot actually land on", () => {
+    const { flightLog, achievements } = loadStores();
+
+    // Eros, Bennu and 67P survey as unreachable (every vehicle "impossible").
+    // A stray/legacy FlightRecord claiming a landing there should not count
+    // toward the Grand Tour denominator becoming trivially satisfiable.
+    const unreachableIds = surveyCatalogue()
+      .filter((survey) => survey.unreachable)
+      .map((survey) => survey.body.id);
+    expect(unreachableIds.length).toBeGreaterThan(0);
+
+    unreachableIds.forEach((bodyId, i) => {
+      flightLog.saveRun(record({ bodyId, finalHash: hex(i) }));
+    });
+    expect(achievements.recomputeUnlocked().has("grand-tour")).toBe(false);
   });
 
   it("unlocks textbook-descent only when a run actually rates three stars", () => {

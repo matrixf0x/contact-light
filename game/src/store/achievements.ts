@@ -21,8 +21,8 @@
  * hostile-storage rule as the flight log and contingency log: absent, full or
  * foreign-written storage falls back to memory rather than throwing.
  */
-import { BODIES } from "@engine/bodies/catalog";
 import { CASES } from "@engine/contingency";
+import { surveyCatalogue } from "@engine/expedition";
 import { rateRun } from "@engine/mission/rating";
 import type { FlightRecord } from "@engine/replay/types";
 import { getMission } from "../data/missions";
@@ -78,6 +78,26 @@ function bodiesLanded(records: readonly FlightRecord[]): Set<string> {
 const MULTI_WORLD_TARGET = 5;
 
 /**
+ * Worlds a landing is actually possible on, by catalogue id.
+ *
+ * `BODIES.length` (27) was the Grand Tour target until this pass, but the
+ * catalogue includes three bodies — Eros, Bennu, 67P/Churyumov-Gerasimenko —
+ * where `surveyCatalogue()` already marks every vehicle in the roster
+ * `"impossible"` (real micro-gravity anchoring problems: the same reason the
+ * real Philae probe's harpoons failed on 67P, per REALISM.md §3). Scoring the
+ * achievement against the full catalogue made "land on every world" a target
+ * no player could ever reach, no matter how well they flew — the roster
+ * itself rules three of them out before a single flight. This reads off the
+ * same survey the atlas already uses to grey those bodies out, so it can
+ * never drift from what the atlas shows as flyable.
+ */
+const LANDABLE_BODY_IDS: ReadonlySet<string> = new Set(
+  surveyCatalogue()
+    .filter((survey) => !survey.unreachable)
+    .map((survey) => survey.body.id)
+);
+
+/**
  * The catalogue, in a fixed order, each with its own real unlock check.
  *
  * `check` reads only the stores above — no achievement here can be true
@@ -107,7 +127,7 @@ const ACHIEVEMENTS: readonly Achievement[] = [
   {
     id: "grand-tour",
     title: "Grand Tour",
-    description: `Land intact on every world in the catalogue — all ${BODIES.length} of them.`,
+    description: `Land intact on every world a vehicle can actually reach — all ${LANDABLE_BODY_IDS.size} of them.`,
   },
   {
     id: "contingency-survivor",
@@ -146,7 +166,9 @@ export function recomputeUnlocked(): ReadonlySet<string> {
   if (records.some((r) => r.outcome.grade === "clean")) unlocked.add("clean-sheet");
   if (records.some((r) => landed(r) && starsFor(r) === 3)) unlocked.add("textbook-descent");
   if (bodies.size >= MULTI_WORLD_TARGET) unlocked.add("multi-world-pilot");
-  if (bodies.size >= BODIES.length) unlocked.add("grand-tour");
+  if (LANDABLE_BODY_IDS.size > 0 && bodies.size >= LANDABLE_BODY_IDS.size) {
+    unlocked.add("grand-tour");
+  }
   if (savedCount() >= 1) unlocked.add("contingency-survivor");
   if (CASES.length > 0 && metCount() >= CASES.length) unlocked.add("anomaly-ace");
   if (records.length >= 25) unlocked.add("deep-log");
