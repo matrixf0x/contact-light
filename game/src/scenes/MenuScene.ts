@@ -28,7 +28,6 @@ import { bestRunFor, listRuns } from "../store/flightLog";
 import { metCount, savedCount } from "../store/contingencyLog";
 import { countdown } from "../ui/atlasFormat";
 import { boardLine } from "../ui/contingencyFormat";
-import { fitAbove, rowsThatFit } from "../ui/layout";
 import { BAD, DIM, FONT, GOOD as ACCENT, GOOD, INK, WARN } from "../ui/theme";
 import { teardownOnShutdown } from "./lifecycle";
 
@@ -47,17 +46,69 @@ const MARGIN = 48;
  */
 const NARROW_WIDTH = 560;
 
+/** Pointer movement, in px, below which a press-then-release on the scroll
+ * zone still counts as a tap (select/launch) rather than a drag-scroll. */
+const DRAG_CLICK_THRESHOLD = 6;
+
+/** Floor on the scrollable mid-section's own viewport height, so an
+ * extreme window still gets a usable sliver to scroll rather than a
+ * zero/negative-height zone. */
+const SCROLL_ZONE_MIN_HEIGHT = 60;
+
 export class MenuScene extends Phaser.Scene {
   private rows: Phaser.GameObjects.Container[] = [];
   private selected = 0;
-  private scrollTop = 0;
   private briefText!: Phaser.GameObjects.Text;
   private muteBadge!: Phaser.GameObjects.Text;
   private listTop = LIST_TOP_DEFAULT;
   private rowHeight = ROW_HEIGHT_DEFAULT;
   private narrowRow = false;
   private rowContentWidth = 640;
-  private trailerGuard = 300;
+
+  /**
+   * The scrollable mid-section: the mission list plus the atlas and
+   * contingency links below it. Pixel-based, not the fixed-row-window
+   * scrolling `AtlasScene`/`LogScene`/`AchievementsScene` use for their own
+   * lists — this section mixes a list of missions with two one-off blocks of
+   * wrapped text below it, so there is no uniform "row" to window over, and
+   * the old approach ("shrink everything until it fits above a fixed
+   * footer") is exactly what broke at a mainstream 390x844 phone width:
+   * `rowsThatFit`'s own floor of "never fewer than one row" forced a row to
+   * draw even when there was no longer room for one once Daily Descent grew
+   * the header, pushing the atlas/contingency block ~99px past its own
+   * floor and garbling it against the mission brief underneath. Scrolling
+   * the section instead of shrinking it means it never has to lie about how
+   * much room it has — it just scrolls.
+   *
+   * Clipped and scrolled with a dedicated second Camera (`scrollCamera`)
+   * rather than a `GeometryMask`: Phaser 4's `GameObject.setMask` is a
+   * Canvas-renderer-only feature (it warns and no-ops under WebGL, which is
+   * what `Phaser.AUTO` actually picks on any machine with a GPU) — confirmed
+   * live the first time this was tried with a mask, where every mission row
+   * rendered in full regardless of the mask rectangle. A camera's own
+   * viewport is a hard screen-space rectangle in both renderers, and
+   * `Camera.ignore()` keeps everything *else* on this screen out of it (and
+   * the main camera out of its rectangle), so scrolling it is just moving
+   * `scrollCamera.scrollY` — no manual clipping, and, as a side effect,
+   * Phaser's own input system already scopes clicks/hovers to whichever
+   * camera's screen rectangle the pointer is actually over (see
+   * `CameraManager#getCamerasBelowPointer`), so a row scrolled out of view
+   * can never steal a click meant for the daily card or the footer above
+   * and below it without any extra bookkeeping on this scene's part.
+   */
+  private scrollContent!: Phaser.GameObjects.Container;
+  private scrollCamera!: Phaser.Cameras.Scene2D.Camera;
+  private scrollTrack?: Phaser.GameObjects.Rectangle;
+  private scrollThumb?: Phaser.GameObjects.Rectangle;
+  private scrollY = 0;
+  private scrollMaxY = 0;
+  private scrollZoneTop = 0;
+  private scrollZoneHeight = 0;
+  private scrollContentHeight = 0;
+  private dragPointerId: number | null = null;
+  private dragStartY = 0;
+  private dragStartScroll = 0;
+  private dragMoved = false;
 
   /** Today's certified daily, resolved once per visit in `buildDailyCard`. */
   private daily: ExpeditionRef | null = null;
@@ -80,7 +131,11 @@ export class MenuScene extends Phaser.Scene {
     // first time a player came back to it from a flight, a debrief or the log.
     this.rows = [];
     this.selected = 0;
-    this.scrollTop = 0;
+    this.scrollY = 0;
+    this.scrollTrack = undefined;
+    this.scrollThumb = undefined;
+    this.dragPointerId = null;
+    this.dragMoved = false;
     this.daily = null;
     teardownOnShutdown(this, () => this.shutdown());
 
@@ -173,6 +228,8 @@ export class MenuScene extends Phaser.Scene {
     // all on an ordinary visit: the only way to find the daily was to go
     // looking for it. A card on the first screen a player sees every single
     // session is the whole fix, and it costs nothing new to build it out of.
+    // It sits above the scroll zone, with the header, so it is never itself
+    // something a player has to scroll past to reach the mission list.
     const dailyCardTop = headerBottom + 20;
     const dailyCardHeight = this.buildDailyCard(dailyCardTop, textWrapWidth);
 
@@ -197,67 +254,6 @@ export class MenuScene extends Phaser.Scene {
     this.rowHeight = this.narrowRow
       ? this.measureNarrowRowHeight(contentWidth)
       : ROW_HEIGHT_DEFAULT;
-
-    // The way out of the authored missions and into the rest of the
-    // catalogue, plus the contingency board. Both used to be placed a fixed
-    // distance below the mission list (`atlasY + 24` / `atlasY + 60`), which
-    // looked fine at six rows and one short sentence apiece and silently
-    // broke the moment either grew: confirmed live, on a plain 1280x800
-    // window with no resizing, the atlas description's own second wrapped
-    // line ran straight through the selected mission's brief text, and on
-    // an 8-mission roster the contingency block in turn ran into the
-    // footer's keyboard legend. Built and measured off-screen first (Phaser
-    // only knows a wrapped text's real height once it exists), then
-    // anchored from the *bottom* of the window via `fitAbove` instead of
-    // grown down from the list — so neither the brief text nor the footer
-    // legend ever moves again, regardless of how many missions are on the
-    // menu or how long either sentence is.
-    const atlasTitle = this.add.text(48, 0, "THE ATLAS", {
-      fontFamily: FONT,
-      fontSize: "18px",
-      color: ACCENT,
-    });
-    atlasTitle.setInteractive({ useHandCursor: true });
-    atlasTitle.on("pointerdown", () => {
-      audio.unlock();
-      audio.playClick();
-      this.scene.start("Atlas");
-    });
-
-    const atlasLineText = this.add.text(48, 0, this.atlasLine(), {
-      fontFamily: FONT,
-      fontSize: "12px",
-      color: DIM,
-      wordWrap: { width: textWrapWidth },
-      lineSpacing: 4,
-    });
-
-    // The third entrance: the same pipeline with something broken on the
-    // vehicle. Separate from both lists because a contingency is not a place
-    // you fly to, it is a thing that happens to you on the way down.
-    const boardTitle = this.add.text(48, 0, "CONTINGENCIES", {
-      fontFamily: FONT,
-      fontSize: "18px",
-      color: WARN,
-    });
-    boardTitle.setInteractive({ useHandCursor: true });
-    boardTitle.on("pointerdown", () => {
-      audio.unlock();
-      audio.playClick();
-      this.scene.start("Contingency");
-    });
-
-    const contingencyLineText = this.add.text(48, 0, this.contingencyLine(), {
-      fontFamily: FONT,
-      fontSize: "12px",
-      color: DIM,
-      wordWrap: { width: textWrapWidth },
-      lineSpacing: 4,
-    });
-
-    const atlasBlockHeight = 24 + atlasLineText.height;
-    const contingencyBlockHeight = 24 + contingencyLineText.height;
-    const combinedHeight = atlasBlockHeight + 20 + contingencyBlockHeight;
 
     // The footer legend used to be one line at any width, so a fixed
     // `height - 48` always cleared it. At a narrow width it wraps to several
@@ -302,46 +298,6 @@ export class MenuScene extends Phaser.Scene {
     const briefReservedHeight = Math.max(92, this.measureMaxBriefHeight(textWrapWidth) + 16);
     const footerZoneTop = footerHintY - briefReservedHeight - 20;
 
-    // The real room available below the mission list for the atlas link,
-    // the contingency link, the brief text and the footer legend — replacing
-    // the old fixed `TRAILER_GUARD` constant that assumed every one of those
-    // blocks stayed within the two-line wraps a desktop width produces. Each
-    // of those blocks is now measured at the *real* width above, so this
-    // guard is exact rather than guessed, and `visibleRows`/`buildRows`
-    // shrink the mission list itself — rather than let it collide with any
-    // of them — on any width this narrow enough to need more room.
-    // `height - footerZoneTop` alone only covers the brief text and footer
-    // legend below `footerZoneTop` — it leaves out the atlas+contingency
-    // block itself, which sits *above* `footerZoneTop` in the same reserved
-    // region (`atlasPreferredTop = listBottom + 14`, see below). Omitting it
-    // was exactly the bug that showed up live at a narrow width: the mission
-    // list claimed rows right up to (near) the brief text's own floor, with
-    // nowhere left for the now-taller (more line-wrapped) atlas+contingency
-    // block in between, so `fitAbove` had no choice but to overlap it with
-    // the list and the brief text underneath it.
-    // The extra +20 beyond `combinedHeight + 14` covers `fitAbove`'s own
-    // `minTop` floor (`listBottom + 4`, 10px looser than the `+14` used for
-    // `atlasPreferredTop` above) plus a little real rounding slack from
-    // wrapped-text height measurements — without it, a block landing
-    // exactly at that `minTop` clamp could still touch or shade into the
-    // brief text 1-2px below it instead of clearing it outright.
-    this.trailerGuard = height - footerZoneTop + combinedHeight + 14 + 20;
-
-    // Capped, not `MISSIONS.length * this.rowHeight` — the list itself now
-    // stops drawing rows once it runs out of the room `this.trailerGuard`
-    // reserves (see `visibleRows`/`buildRows`), so this always lines up with
-    // the bottom of whatever actually got drawn, on any roster size.
-    const listBottom = this.listTop + this.visibleRows() * this.rowHeight;
-    const atlasPreferredTop = listBottom + 14;
-    const atlasTop = fitAbove(atlasPreferredTop, combinedHeight, footerZoneTop, listBottom + 4);
-
-    atlasTitle.setY(atlasTop);
-    atlasLineText.setY(atlasTop + 24);
-
-    const boardY = atlasTop + atlasBlockHeight + 20;
-    boardTitle.setY(boardY);
-    contingencyLineText.setY(boardY + 24);
-
     this.briefText = this.add.text(48, footerZoneTop + 20, "", {
       fontFamily: FONT,
       fontSize: "13px",
@@ -350,7 +306,36 @@ export class MenuScene extends Phaser.Scene {
       lineSpacing: 5,
     });
 
-    this.buildRows();
+    // The scrollable mid-section: everything from here down that used to be
+    // squeezed to fit above the brief text/footer legend (the mission list,
+    // the atlas link, the contingency link) is built once, in full, inside
+    // `this.scrollContent`, and clipped to the real room between the daily
+    // card and the brief text with `scrollCamera`'s own viewport rectangle.
+    // Nothing in this section ever needs to shrink, truncate, or force a
+    // minimum row count again — when it does not fit, the player scrolls it.
+    this.scrollZoneTop = this.listTop;
+    const scrollZoneBottom = footerZoneTop - 14;
+    this.scrollZoneHeight = Math.max(SCROLL_ZONE_MIN_HEIGHT, scrollZoneBottom - this.scrollZoneTop);
+
+    // World space, not screen space: this container never moves. Scrolling
+    // is done by moving `scrollCamera`'s own scroll position over it, so the
+    // rows and links inside keep the same coordinates they always had.
+    this.scrollContent = this.add.container(0, 0);
+    this.scrollCamera = this.cameras.add(0, this.scrollZoneTop, width, this.scrollZoneHeight);
+
+    this.buildRows(textWrapWidth);
+
+    // The main camera draws everything *except* this section (it has its
+    // own camera for that); `scrollCamera` draws *only* this section — not
+    // the header, daily card, brief text, footer legend, or the scroll
+    // thumb/track, all of which stay fixed on screen regardless of scroll
+    // position. Done once, after every Game Object for this visit exists
+    // (including the thumb/track `buildRows` may have just added), rather
+    // than object-by-object as each is created.
+    this.cameras.main.ignore(this.scrollContent);
+    this.scrollCamera.ignore(this.children.list.filter((obj) => obj !== this.scrollContent));
+
+    this.select(0);
 
     const keyboard = this.input.keyboard!;
     keyboard.on("keydown-DOWN", () => {
@@ -392,7 +377,72 @@ export class MenuScene extends Phaser.Scene {
     keyboard.on("keydown-M", () => this.toggleMute());
     keyboard.on("keydown-D", () => this.launchDaily());
 
-    this.select(0);
+    // Mouse-wheel and touch-drag scrolling, scoped to the scroll zone's own
+    // screen rectangle so a wheel turn or a drag started over the header,
+    // the daily card or the footer legend does not move this section.
+    // Registered fresh every `create()`, same as the keyboard bindings
+    // above — `InputPlugin#shutdown` (which Phaser calls automatically when
+    // this scene stops) clears every listener it holds, so this does not
+    // accumulate duplicate handlers across repeat visits.
+    this.input.on("wheel", (pointer: Phaser.Input.Pointer, _objects: unknown, _dx: number, dy: number) => {
+      if (this.scrollMaxY <= 0 || !this.inScrollZone(pointer.y)) return;
+      this.applyScroll(this.scrollY + dy);
+    });
+
+    this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+      if (this.scrollMaxY <= 0 || !this.inScrollZone(pointer.y)) return;
+      this.dragPointerId = pointer.id;
+      this.dragStartY = pointer.y;
+      this.dragStartScroll = this.scrollY;
+      this.dragMoved = false;
+    });
+
+    this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
+      if (this.dragPointerId === null || pointer.id !== this.dragPointerId || !pointer.isDown) return;
+      const delta = pointer.y - this.dragStartY;
+      if (Math.abs(delta) > DRAG_CLICK_THRESHOLD) this.dragMoved = true;
+      if (this.dragMoved) this.applyScroll(this.dragStartScroll - delta);
+    });
+
+    this.input.on("pointerup", () => {
+      this.dragPointerId = null;
+    });
+  }
+
+  /** True while `y` (screen space) sits inside the scrollable mid-section —
+   * used to scope wheel/drag input to that strip instead of the whole
+   * window. */
+  private inScrollZone(y: number): boolean {
+    return y >= this.scrollZoneTop && y <= this.scrollZoneTop + this.scrollZoneHeight;
+  }
+
+  /**
+   * Moves the scrollable mid-section to `targetY` (clamped to its real
+   * range) by moving `scrollCamera`'s own scroll position — not the
+   * content, which stays fixed in world space — and redraws the thumb that
+   * shows there is more to scroll to. Input scoping to whichever rows are
+   * currently in view is handled by Phaser's own camera-aware hit testing
+   * (see the class comment on `scrollContent`), not anything this method
+   * needs to do itself.
+   */
+  private applyScroll(targetY: number): void {
+    this.scrollY = Phaser.Math.Clamp(targetY, 0, this.scrollMaxY);
+    this.scrollCamera.scrollY = this.scrollY;
+    this.updateScrollThumb();
+  }
+
+  /** Shows (or hides, when the whole section already fits) a thin thumb on
+   * the right edge of the scroll zone, sized and positioned against the
+   * real content height so it reads as a real scrollbar rather than a
+   * decoration. */
+  private updateScrollThumb(): void {
+    if (!this.scrollThumb || !this.scrollTrack) return;
+    const visibleFraction = Math.min(1, this.scrollZoneHeight / this.scrollContentHeight);
+    const thumbHeight = Math.max(16, this.scrollZoneHeight * visibleFraction);
+    const travel = this.scrollZoneHeight - thumbHeight;
+    const travelFraction = this.scrollMaxY > 0 ? this.scrollY / this.scrollMaxY : 0;
+    this.scrollThumb.setSize(4, thumbHeight);
+    this.scrollThumb.setY(this.scrollZoneTop + travel * travelFraction);
   }
 
   /**
@@ -563,18 +613,6 @@ export class MenuScene extends Phaser.Scene {
     ].join("   ·   ");
   }
 
-  /** Rows the current window has room for. Read fresh: a reload can land on
-   * a different window size than the last visit did. */
-  private visibleRows(): number {
-    return rowsThatFit(
-      this.scale.height,
-      this.listTop,
-      this.rowHeight,
-      this.trailerGuard,
-      MISSIONS.length
-    );
-  }
-
   /**
    * How tall a stacked (narrow-width) mission row needs to be so none of its
    * wrapped site/stats text — or the best-run line stacked beneath it — can
@@ -672,29 +710,28 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * (Re)draw the mission rows for the current scroll position.
-   *
-   * Only the rows that fit above `this.trailerGuard` are built — on an
-   * 8-mission roster and a short window that can be fewer than all of them,
-   * same as the atlas's own list. The keyboard and pointer selection below
-   * keeps whichever one is selected inside this window, scrolling it back
-   * into view rather than ever truncating it silently.
+   * Builds the full scrollable mid-section, inside `this.scrollContent`:
+   * every mission row (not just however many fit — there is no cap any
+   * more, see the class comment on `scrollContent`), then the atlas link
+   * and the contingency link beneath them, each measured at its real height
+   * so the next block always starts exactly where the previous one ends.
+   * Local coordinates only (relative to `this.scrollContent`, which is
+   * itself positioned and later moved by `applyScroll`) — screen position
+   * is never computed here.
    *
    * Below `NARROW_WIDTH` (`this.narrowRow`), the site/stats text wraps
    * instead of running fixed-width past the right edge, and the best-run
    * line moves underneath them instead of sitting in a side column at a
    * fixed `x = 560` that a narrow canvas does not have.
    */
-  private buildRows(): void {
+  private buildRows(textWrapWidth: number): void {
     for (const row of this.rows) row.destroy();
     this.rows = [];
 
-    const visible = Math.min(this.visibleRows(), MISSIONS.length - this.scrollTop);
     const wrapWidth = Math.max(120, this.rowContentWidth - 28);
-    for (let i = 0; i < visible; i++) {
-      const index = this.scrollTop + i;
+    for (let index = 0; index < MISSIONS.length; index++) {
       const mission = MISSIONS[index]!;
-      const container = this.add.container(48, this.listTop + i * this.rowHeight);
+      const container = this.add.container(48, index * this.rowHeight);
 
       const marker = this.add.text(0, 6, "", {
         fontFamily: FONT,
@@ -748,39 +785,121 @@ export class MenuScene extends Phaser.Scene {
         Phaser.Geom.Rectangle.Contains
       );
       container.on("pointerover", () => this.select(index));
-      container.on("pointerdown", () => {
+      container.on("pointerdown", () => this.select(index));
+      container.on("pointerup", () => {
+        if (this.dragMoved) return;
         audio.unlock();
         this.launch();
       });
 
+      this.scrollContent.add(container);
       this.rows.push(container);
     }
+
+    // The atlas link and the contingency link, right below the last mission
+    // row — built and measured off-screen first (a wrapped text's real
+    // height is only known once it exists), then placed from those real
+    // heights so neither block can ever land on top of the other, no
+    // matter how long either sentence wraps at this width.
+    const rowsTotalHeight = MISSIONS.length * this.rowHeight;
+
+    const atlasTitle = this.add.text(48, 0, "THE ATLAS", {
+      fontFamily: FONT,
+      fontSize: "18px",
+      color: ACCENT,
+    });
+    atlasTitle.setInteractive({ useHandCursor: true });
+    atlasTitle.on("pointerdown", () => {
+      if (this.dragMoved) return;
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Atlas");
+    });
+
+    const atlasLineText = this.add.text(48, 24, this.atlasLine(), {
+      fontFamily: FONT,
+      fontSize: "12px",
+      color: DIM,
+      wordWrap: { width: textWrapWidth },
+      lineSpacing: 4,
+    });
+
+    const boardTitle = this.add.text(48, 0, "CONTINGENCIES", {
+      fontFamily: FONT,
+      fontSize: "18px",
+      color: WARN,
+    });
+    boardTitle.setInteractive({ useHandCursor: true });
+    boardTitle.on("pointerdown", () => {
+      if (this.dragMoved) return;
+      audio.unlock();
+      audio.playClick();
+      this.scene.start("Contingency");
+    });
+
+    const contingencyLineText = this.add.text(48, 0, this.contingencyLine(), {
+      fontFamily: FONT,
+      fontSize: "12px",
+      color: DIM,
+      wordWrap: { width: textWrapWidth },
+      lineSpacing: 4,
+    });
+
+    const atlasBlockHeight = 24 + atlasLineText.height;
+    const contingencyBlockHeight = 24 + contingencyLineText.height;
+
+    const atlasLocalY = rowsTotalHeight + 14;
+    atlasTitle.setY(atlasLocalY);
+    atlasLineText.setY(atlasLocalY + 24);
+
+    const boardLocalY = atlasLocalY + atlasBlockHeight + 20;
+    boardTitle.setY(boardLocalY);
+    contingencyLineText.setY(boardLocalY + 24);
+
+    this.scrollContent.add([atlasTitle, atlasLineText, boardTitle, contingencyLineText]);
+
+    this.scrollContentHeight = boardLocalY + contingencyBlockHeight;
+    this.scrollMaxY = Math.max(0, this.scrollContentHeight - this.scrollZoneHeight);
+
+    // The thumb only needs to exist when there is something to scroll to —
+    // on a wide/tall window the whole section already fits, and a decorative
+    // scrollbar there would just be noise.
+    if (this.scrollMaxY > 0) {
+      const trackX = this.scale.width - 10;
+      this.scrollTrack = this.add
+        .rectangle(trackX, this.scrollZoneTop, 4, this.scrollZoneHeight, 0xffffff, 0.08)
+        .setOrigin(0.5, 0);
+      this.scrollThumb = this.add
+        .rectangle(trackX, this.scrollZoneTop, 4, 16, 0xffffff, 0.35)
+        .setOrigin(0.5, 0);
+    }
+
+    this.applyScroll(0);
   }
 
   private select(index: number): void {
     this.selected = Phaser.Math.Wrap(index, 0, MISSIONS.length);
 
-    // Keep the cursor inside the window, scrolling by one so a held key
-    // reads as a scroll rather than a page jump — same rule the atlas list
-    // already uses for the same reason.
-    const visible = this.visibleRows();
-    if (this.selected < this.scrollTop) {
-      this.scrollTop = this.selected;
-      this.buildRows();
-    } else if (this.selected >= this.scrollTop + visible) {
-      this.scrollTop = this.selected - visible + 1;
-      this.buildRows();
-    }
-
     this.rows.forEach((row, i) => {
-      const missionIndex = this.scrollTop + i;
       const marker = row.getAt(0) as Phaser.GameObjects.Text;
       const title = row.getAt(1) as Phaser.GameObjects.Text;
-      const active = missionIndex === this.selected;
+      const active = i === this.selected;
       marker.setText(active ? "▸" : "");
       title.setColor(active ? ACCENT : INK);
     });
     this.briefText.setText(MISSIONS[this.selected]!.brief);
+
+    // Keep the selected row inside the visible strip, scrolling by exactly
+    // enough to bring it back in — same "scroll by one, not a page jump"
+    // rule the windowed lists elsewhere on this menu already use, just
+    // computed in real pixels instead of a row-index window.
+    const rowTop = this.selected * this.rowHeight;
+    const rowBottom = rowTop + this.rowHeight;
+    if (rowTop < this.scrollY) {
+      this.applyScroll(rowTop);
+    } else if (rowBottom > this.scrollY + this.scrollZoneHeight) {
+      this.applyScroll(rowBottom - this.scrollZoneHeight);
+    }
   }
 
   /**
@@ -817,7 +936,10 @@ export class MenuScene extends Phaser.Scene {
 
   private shutdown(): void {
     // The containers themselves belong to the display list, which destroys
-    // them. Dropping the references is what stops the next `create` seeing them.
+    // them, and `scrollCamera` belongs to the Camera Manager, which destroys
+    // every camera it was given on the same Scene SHUTDOWN event this method
+    // is itself registered against. Dropping the reference here is what
+    // stops the next `create` seeing the corpse.
     this.rows = [];
   }
 }
