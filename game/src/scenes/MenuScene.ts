@@ -272,7 +272,26 @@ export class MenuScene extends Phaser.Scene {
       wordWrap: { width: contentWidth },
       lineSpacing: 4,
     });
-    const footerHintY = height - 24 - footerLegend.height;
+    // The 24px floor margin was tuned against the single-line "more free
+    // games" corner link (see `index.html`). The Steam call-to-action added
+    // later (`storeLink.ts`/`mountStoreLink()`) sits in the opposite corner,
+    // also outside the canvas, pinned `bottom: 8px` — but its sentence is
+    // long enough to wrap onto two lines at common desktop widths, which
+    // pushes its real top edge above where this fixed margin assumed it
+    // would stay. Confirmed live at 1280x720: the footer legend's own last
+    // line ("right thumb rotate") was overlapping the wrapped Steam prompt
+    // text underneath it. `mountStoreLink()` has already run by the time
+    // this scene exists (called once in `main.ts` before the game starts),
+    // so the real mounted element's height is measured here instead of
+    // assumed single-line — same "real height, not a guess" principle as
+    // every other block in this layout.
+    const steamLinkEl = document.getElementById("steam-link");
+    const steamLinkHeight =
+      steamLinkEl && steamLinkEl.style.display !== "none"
+        ? steamLinkEl.getBoundingClientRect().height
+        : 0;
+    const footerBottomMargin = Math.max(24, steamLinkHeight + 16);
+    const footerHintY = height - footerBottomMargin - footerLegend.height;
     footerLegend.setY(footerHintY);
 
     // The brief text's own box similarly used a fixed 92px budget, tuned
