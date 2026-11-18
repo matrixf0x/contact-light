@@ -23,9 +23,17 @@ import { ContingencyScene } from "./scenes/ContingencyScene";
 import { ContingencyReportScene } from "./scenes/ContingencyReportScene";
 import { AchievementsScene } from "./scenes/AchievementsScene";
 import { mountStoreLink } from "./ui/storeLink";
+import { detectRendererType } from "./render/detectRenderer";
 
 const config: Phaser.Types.Core.GameConfig = {
-  type: Phaser.AUTO,
+  // Phaser.AUTO picks WebGL and falls back to Canvas only when a WebGL
+  // context can't be created at all. Some WebView sandboxes (iOS
+  // Simulator's WKWebView chief among them, see src/render/detectRenderer.ts)
+  // hand back a context that creates fine but never actually draws, which
+  // AUTO can't detect. detectRendererType() probes for that and returns
+  // Phaser.CANVAS in that one case, Phaser.AUTO everywhere else — real
+  // devices and desktop browsers are unaffected.
+  type: detectRendererType(),
   parent: "game",
   backgroundColor: "#05070c",
   scale: {
