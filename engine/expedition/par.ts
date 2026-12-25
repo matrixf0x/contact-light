@@ -4,10 +4,7 @@
  * This used to be the job of `engine/autopilot/`: a from-scratch GNC solver
  * that flew a simulated guidance law down the mission, several times over on
  * a retry ladder, to find out what an optimal descent cost. That module was
- * removed 2026-10-15 — standing product direction (2026-09-15, restated in
- * the 2026-10-14 backlog audit) is that the shipped game is built on cloned
- * OSS and hand-authored content, not a hand-rolled solver tuned through
- * rewrites. See PLAN.md §3.4.
+ * removed: the closed-form answer below is enough, and simpler.
  *
  * The replacement is smaller on purpose. `descent.ts` already derives the
  * closed-form descent — the ignition point and the ideal delta-v a landing

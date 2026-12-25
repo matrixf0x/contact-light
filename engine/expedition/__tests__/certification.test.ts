@@ -1,7 +1,7 @@
 /**
  * The feasibility gate.
  *
- * PLAN.md §8: no mission enters the game until it certifies. The authored
+ * The rule: no mission enters the game until it certifies. The authored
  * missions get that from `certifyPairing` being run on the briefing screen;
  * derived expeditions get it from here.
  *

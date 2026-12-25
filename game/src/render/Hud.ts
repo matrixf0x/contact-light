@@ -1,8 +1,8 @@
 /**
  * The instrument panel.
  *
- * Typography and vector gauges only — no emoji glyphs anywhere, per standing
- * fleet rule. The three readouts that actually decide a landing are given the
+ * Typography and vector gauges only — no emoji glyphs anywhere, by house
+ * rule. The three readouts that actually decide a landing are given the
  * most weight: rate of descent, lateral drift, and propellant.
  *
  * The descent-rate tape turns amber then red as you approach the gear's limit,

@@ -67,7 +67,7 @@ function hoverJournal(ticks: number): FlightInput[] {
 /**
  * Fly a simple closed-loop descent to a clean landing, for these tests only.
  *
- * There is no optimal-descent solver in this game (see PLAN.md §3.4); this is
+ * There is no optimal-descent solver in this game; this is
  * a naive descent-rate schedule good enough to land the fixture cleanly,
  * nothing more. Vertical-only is enough because `config()`'s start state
  * carries no lateral drift.

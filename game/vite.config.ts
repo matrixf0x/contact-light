@@ -1,19 +1,14 @@
 import { defineConfig } from "vite";
 import { resolve } from "path";
 
-/**
- * The game is built directly on the OSS checkouts in ../oss — Phaser for the
- * game layer, planck-deterministic for physics. Nothing is copied into this
- * tree; `fs.allow` simply lets Vite serve those sibling directories.
- */
+/** The physics engine is the built fork in ../physics/dist, the flight core is ../engine. */
 export default defineConfig({
   resolve: {
     alias: {
       "@engine": resolve(__dirname, "../engine"),
+      "planck-deterministic": resolve(__dirname, "../physics/dist/planck.mjs"),
     },
   },
-  server: {
-    fs: { allow: [resolve(__dirname, ".."), resolve(__dirname, "../oss")] },
-  },
+  server: { fs: { allow: [resolve(__dirname, "..")] } },
   build: { outDir: "dist", target: "es2020" },
 });

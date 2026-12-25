@@ -2,7 +2,7 @@
  * The sky.
  *
  * Real star positions and magnitudes come from Tycho-2 once the data pipeline
- * lands (Gaia is CC BY-NC and unusable in a paid game — see REALISM.md §9).
+ * lands (Gaia is CC BY-NC and unusable in a paid game).
  * Until then the field is seeded and fixed, so at least it does not shimmer or
  * redraw differently between runs.
  *

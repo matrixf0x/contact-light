@@ -87,7 +87,7 @@ export class FlightScene extends Phaser.Scene {
 
   /**
    * The solver's braking-ignition altitude for this mission, m above the
-   * landing site — the third of the three HUD guides PLAN.md §5 calls for,
+   * landing site — the third of the three HUD guides,
    * alongside the velocity vector and the predicted impact point below.
    * `Infinity` on an uncertified pairing or during a contingency: a faulted
    * instrument panel already has its own idea of what the pilot should

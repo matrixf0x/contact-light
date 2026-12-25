@@ -14,12 +14,10 @@
  * (x86-64/V8) would drift apart as soon as the lander rotates — invalidating
  * every replay and any leaderboard that re-simulates one. The fork replaces
  * every such call with an fdlibm-derived kernel built from IEEE-754-exact
- * operations. See OSS-STACK.md and the fork's README.
+ * operations. The fork's source is in `physics/`.
  *
  * Because the kernel lives inside the engine, there is nothing to install and
  * no import-order hazard: physics is deterministic by construction.
- *
- * https://github.com/caelum0x/planck-deterministic
  */
 import * as planck from "planck-deterministic";
 

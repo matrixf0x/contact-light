@@ -41,7 +41,7 @@ function config(overrides: Partial<FlightConfig> = {}): FlightConfig {
  * Targets a descent rate that shrinks with altitude, then trims throttle
  * around the hover point. Deliberately naive — it exists to prove the flight
  * model is flyable under a scripted input, not to be a product feature. There
- * is no optimal-descent solver in this game; see PLAN.md §3.4.
+ * is no optimal-descent solver in this game.
  */
 function autopilot(flight: Flight, vehicle: Vehicle): FlightInput {
   const s = flight.getState();

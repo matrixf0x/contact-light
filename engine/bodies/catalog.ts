@@ -3,7 +3,7 @@
  *
  * Source: NASA planetary fact sheets (NSSDCA) and the NASA/JPL mission pages
  * for the small bodies. These are public-domain measured values, not tuned
- * game numbers — see REALISM.md. Where a value is modelled rather than
+ * game numbers. Where a value is modelled rather than
  * measured (thin atmospheres derived from surface pressure and temperature via
  * the ideal gas law) it is marked `modeled` and the UI says so.
  *

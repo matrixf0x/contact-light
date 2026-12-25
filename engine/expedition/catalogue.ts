@@ -6,7 +6,7 @@
  * content by pairing every body with every vehicle in the roster and reporting
  * what the physics allows.
  *
- * Ordering matters as much as listing. PLAN.md §4.3 asks for a tour of the
+ * Ordering matters as much as listing. The design asks for a tour of the
  * catalogue "ordered by the measured difficulty metric", and the analytic
  * challenge index is the part of that which can be computed fast enough to
  * sort a list while the player holds a key down.

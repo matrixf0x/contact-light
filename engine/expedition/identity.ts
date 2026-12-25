@@ -10,9 +10,9 @@
  *
  * So the id *is* the inputs: `xp:<bodyId>:<vehicleId>:<seed36>`, with an
  * optional fifth segment, `<cargo36>`, when the expedition carries cargo
- * (`sim/vehicles.ts#withCargo`, PLAN.md §4.2). Nothing is looked up, nothing
+ * (`sim/vehicles.ts#withCargo`). Nothing is looked up, nothing
  * is stored server-side, and two players who type the same id are flying the
- * same ground. It doubles as the share code PLAN.md §4.3 wants for posting a
+ * same ground. It doubles as the share code wanted for posting a
  * world.
  *
  * The fifth segment is omitted rather than written as zero for every

@@ -1,7 +1,7 @@
 /**
  * Cargo — real payloads a vehicle can carry down.
  *
- * PLAN.md §4.2 names "cargo (mass changes the whole flight model)" as one of
+ * The design names "cargo (mass changes the whole flight model)" as one of
  * the campaign's mission types. The flight-model half of that is
  * `sim/vehicles.ts#withCargo`: a payload is extra structural mass, and every
  * caller that already takes a `Vehicle` — the suitability verdict, the
@@ -10,7 +10,7 @@
  *
  * This module is the other half: the menu of payloads a player actually
  * picks from. Every mass here is a real published figure for real flown or
- * funded hardware, in keeping with REALISM.md's "real published data only" —
+ * funded hardware, in keeping with the rule of real published data only —
  * there is no invented crate with a made-up weight.
  */
 

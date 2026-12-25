@@ -42,7 +42,7 @@ function hold(throttle: number, seconds: number): FlightInput[] {
 /**
  * Fly a simple closed-loop descent, for these tests only.
  *
- * There is no optimal-descent solver in this game (see PLAN.md §3.4); this is
+ * There is no optimal-descent solver in this game; this is
  * a naive vertical-rate schedule good enough to fly a realistic descent to
  * touchdown — these tests read the telemetry and the timeline, not the
  * landing grade, so it does not need to be a *clean* touchdown.

@@ -141,7 +141,7 @@ const LABELS: Readonly<Record<StarCount, string>> = {
 /**
  * Star count as typography, never as an emoji.
  *
- * Standing fleet rule: emoji as UI glyphs read as AI slop and render
+ * House rule: emoji as UI glyphs render
  * differently on every platform. Filled and hollow geometric shapes are in
  * every monospace font the game uses.
  */

@@ -11,7 +11,6 @@
         "@type": "VideoGame",
         "name": "Contact Light",
         "alternateName": "Realistic Lunar Lander",
-        "url": "https://lander.ereboslab.com/",
         "description": "A realistic lunar lander and NASA landing simulator. Hand-flown, with published gravity and spacecraft mass. Free in the browser.",
         "genre": "Simulation",
         "playMode": "SinglePlayer",
@@ -24,48 +23,10 @@
       html, body { margin: 0; padding: 0; background: #05070c; overflow: hidden; height: 100%; }
       #game { width: 100vw; height: 100vh; }
       canvas { display: block; }
-      #more-games {
-        position: fixed;
-        right: 10px;
-        bottom: 8px;
-        z-index: 10;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        color: #5d6b82;
-        text-decoration: none;
-        letter-spacing: 0.02em;
-        opacity: 0.75;
-        transition: opacity 0.15s ease;
-      }
-      #more-games:hover { opacity: 1; color: #aab6c8; }
-      /* Hidden until `mountStoreLink()` (see src/ui/storeLink.ts) fills in
-         real text — never flashes a placeholder on first paint. */
-      #steam-link {
-        display: none;
-        position: fixed;
-        left: 10px;
-        bottom: 8px;
-        z-index: 10;
-        /* Leaves real room for "more free games" in the opposite corner at
-           any viewport width, instead of running under it — confirmed live
-           at 1280px (see the Steam launch-funnel fix history entry). */
-        max-width: min(420px, calc(100vw - 190px));
-        white-space: normal;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        color: #5d6b82;
-        text-decoration: none;
-        letter-spacing: 0.02em;
-        opacity: 0.75;
-        transition: opacity 0.15s ease;
-      }
-      #steam-link:hover { opacity: 1; color: #aab6c8; }
     </style>
   </head>
   <body>
     <div id="game"></div>
-    <a id="more-games" href="https://arcade.ereboslab.com" rel="noopener">more free games &#8594; Erebos Arcade</a>
-    <a id="steam-link"></a>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

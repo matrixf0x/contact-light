@@ -2,9 +2,8 @@
  * Where the paid Steam release lives, once one exists.
  *
  * Same placeholder pattern as `electron/steam/config.js`: nothing here ever
- * pretends a link is live before it is real. `STEAM_URL` stays `null` until
- * the owner finishes Steam Direct and a real Steamworks App ID exists (see
- * `PLAN.md` §7.1/§11.2 and `electron/steam/config.js`) — every caller below
+ * pretends a link is live before it is real. `STEAM_URL` stays `null` until a
+ * real store page exists; every caller below
  * treats `null` as "say it's coming, but render no clickable link" rather
  * than guess a `store.steampowered.com/app/...` URL that resolves to
  * nothing. Flip this on by pasting the real URL in once the store page is
@@ -55,8 +54,7 @@ export function steamCallToAction(): StoreCallToAction {
 
 /**
  * The louder version, shown once per flight right after a landing (see
- * `ResultScene`) — the actual value moment, per the standing App Store
- * packaging rule ("paywall right after the value moment"). Spells out the
+ * `ResultScene`). Spells out the
  * one real difference explicitly, specifically so a player who just saw
  * the achievement/campaign content this build already gave them for free
  * never reads this as "pay to unlock what you just did."

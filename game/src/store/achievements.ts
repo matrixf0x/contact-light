@@ -84,7 +84,7 @@ const MULTI_WORLD_TARGET = 5;
  * catalogue includes three bodies — Eros, Bennu, 67P/Churyumov-Gerasimenko —
  * where `surveyCatalogue()` already marks every vehicle in the roster
  * `"impossible"` (real micro-gravity anchoring problems: the same reason the
- * real Philae probe's harpoons failed on 67P, per REALISM.md §3). Scoring the
+ * real Philae probe's harpoons failed on 67P). Scoring the
  * achievement against the full catalogue made "land on every world" a target
  * no player could ever reach, no matter how well they flew — the roster
  * itself rules three of them out before a single flight. This reads off the

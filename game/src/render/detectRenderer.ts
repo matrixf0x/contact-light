@@ -9,7 +9,7 @@
  * object that looks valid (no exception, non-null) but never actually
  * rasterizes anything, so the canvas stays blank forever while Phaser
  * believes WebGL "worked". That exact failure mode is what the
- * 2026-11-12 iPhone 17 Pro Simulator session hit (see plans/lander.md):
+ * 2026-11-12 iPhone 17 Pro Simulator session hit:
  * the game loaded, no console errors, nothing drew.
  *
  * This probe goes one step further than a bare `getContext()` check: it

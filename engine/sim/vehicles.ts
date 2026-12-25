@@ -284,7 +284,7 @@ export function wetMass(vehicle: Vehicle): number {
 /**
  * A vehicle carrying cargo, modelled as additional structural mass.
  *
- * This is the whole mechanic behind a cargo mission (PLAN.md §4.2): a payload
+ * This is the whole mechanic behind a cargo mission: a payload
  * bolted to or racked inside the vehicle is extra mass that is never burned,
  * which is exactly what `dryMass_kg` already means everywhere in this module —
  * the rocket equation, thrust-to-weight, drag, gear load. So cargo needs no

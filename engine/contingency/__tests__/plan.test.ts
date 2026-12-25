@@ -24,7 +24,7 @@ describe("planContingency", () => {
   });
 
   it("marks the modelled terrain as modelled", () => {
-    // REALISM.md: a generated profile must never claim to be a DEM.
+    // A generated profile must never claim to be a DEM.
     expect(planContingency(entry).terrain.measured).toBe(false);
   });
 

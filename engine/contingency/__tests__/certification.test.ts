@@ -1,7 +1,7 @@
 /**
  * The feasibility gate for the casebook.
  *
- * PLAN.md §8: no mission enters the game until it certifies. The authored
+ * The rule: no mission enters the game until it certifies. The authored
  * missions get that from the briefing screen, derived expeditions get it from
  * `expedition/certification.ts`, and contingencies get it from here.
  *

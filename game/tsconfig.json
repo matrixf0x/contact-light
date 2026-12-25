@@ -3,14 +3,27 @@
     "target": "ES2020",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2020", "DOM"],
+    "lib": [
+      "ES2020",
+      "DOM"
+    ],
     "strict": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "paths": { "@engine/*": ["../engine/*"] }
+    "paths": {
+      "@engine/*": [
+        "../engine/*"
+      ],
+      "planck-deterministic": [
+        "../physics/dist/planck.d.ts"
+      ]
+    }
   },
-  "include": ["src/**/*.ts", "../engine/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "../engine/**/*.ts"
+  ]
 }

@@ -1,25 +1,27 @@
 {
-  "name": "lander",
+  "name": "contact-light",
   "version": "0.1.0",
-  "description": "Contact Light \u2014 a hand-flown landing simulator across the real solar system. Deterministic TypeScript core, real published body and vehicle data.",
-  "main": "engine/index.ts",
   "private": true,
+  "license": "MIT",
+  "description": "A hand-flown landing simulator across the solar system, on a deterministic TypeScript core.",
+  "workspaces": [
+    "game"
+  ],
   "scripts": {
+    "start": "npm run dev -w game",
+    "build": "npm run build -w game",
     "test": "jest",
-    "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
+    "test:physics": "vitest run --dir physics/src",
     "typecheck": "tsc --noEmit && tsc -p game/tsconfig.json --noEmit",
-    "typecheck:engine": "tsc --noEmit",
-    "typecheck:game": "tsc -p game/tsconfig.json --noEmit",
     "lint:determinism": "node scripts/check-determinism.cjs"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
     "jest": "^29.7.0",
     "ts-jest": "^29.4.11",
-    "typescript": "~5.9.2"
-  },
-  "dependencies": {
-    "planck-deterministic": "file:./oss/planck-deterministic"
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.4",
+    "ajv": "^8.17.1",
+    "sinon": "^21.0.1"
   }
 }

@@ -3,8 +3,7 @@
  *
  * Every sound here is synthesised at runtime from oscillators and filtered
  * noise. No sample library, no recorded music bed, no AI-generated audio —
- * REALISM.md §5 rules out copyrighted mission music and asks for an
- * original score, and the fastest way to guarantee that is to never load a
+ * Copyrighted mission music is ruled out, and an original score is wanted, and the fastest way to guarantee that is to never load a
  * byte of audio at all.
  *
  * The one rule that shapes every method below: **airless bodies carry no

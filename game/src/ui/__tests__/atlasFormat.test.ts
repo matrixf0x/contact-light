@@ -61,7 +61,7 @@ describe("challengeBar", () => {
   });
 
   it("uses no emoji", () => {
-    // Standing fleet rule: emoji as UI glyphs render differently on every
+    // House rule: emoji as UI glyphs render differently on every
     // platform and read as slop. Geometric shapes are in the font.
     expect(challengeBar(0.6)).toMatch(/^[■□]+$/u);
   });

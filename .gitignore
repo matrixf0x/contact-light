@@ -1,15 +1,5 @@
-# OSS checkouts live here but are NOT committed — they are large (GMAT 1.9G,
-# Orbiter 1.0G) and each carries its own .git. Recreate with scripts/clone-oss.sh.
-oss/
 node_modules/
 dist/
-coverage/
-
-# Electron shell build output and packaging scratch space.
-dist-electron/
-steampipe/output/
-steampipe/content/
-
-# itch.io build output — the real deliverable is the zip in game/store/itch/,
-# rebuilt from this each time the itch package is refreshed.
+!physics/dist/
 dist-itch/
+coverage/

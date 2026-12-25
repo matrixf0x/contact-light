@@ -157,8 +157,7 @@ export interface GenerateOptions {
  *
  * Fractal sum of sines: cheap, deterministic, and produces the ridge-and-basin
  * character of cratered terrain well enough to fly against. Marked
- * `measured: false` so the UI can say plainly that this site is modelled — the
- * honesty rule in REALISM.md.
+ * `measured: false` so the UI can say plainly that this site is modelled.
  */
 export function generateProfile(options: GenerateOptions): TerrainProfile {
   const { sampleCount, sampleSpacing_m, relief_m, roughness, seed } = options;
@@ -195,7 +194,7 @@ export function generateProfile(options: GenerateOptions): TerrainProfile {
     sampleSpacing_m,
     elevations_m: elevations,
     measured: false,
-    source: "Modelled terrain — real DEM import pending (see REALISM.md §1)",
+    source: "Modelled terrain — real DEM import pending",
   };
 }
 

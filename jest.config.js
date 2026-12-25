@@ -15,7 +15,10 @@ module.exports = {
   testMatch: ["**/__tests__/**/*.test.ts"],
   // The same alias Vite gives the game, so a store module under test resolves
   // `@engine/...` exactly as it does in the browser.
-  moduleNameMapper: { "^@engine/(.*)$": "<rootDir>/engine/$1" },
+  moduleNameMapper: {
+    "^@engine/(.*)$": "<rootDir>/engine/$1",
+    "^planck-deterministic$": "<rootDir>/physics/dist/planck.js",
+  },
   transform: {
     "^.+\\.ts$": [
       "ts-jest",
@@ -29,7 +32,7 @@ module.exports = {
           lib: ["ES2020", "DOM"],
           // The type-level half of `moduleNameMapper` below.
           baseUrl: ".",
-          paths: { "@engine/*": ["engine/*"] },
+          paths: { "@engine/*": ["engine/*"], "planck-deterministic": ["physics/dist/planck.d.ts"] },
           // Tests index arrays immediately after asserting their length; the
           // extra `T | undefined` only adds noise in test code.
           noUncheckedIndexedAccess: false,

@@ -4,8 +4,7 @@
  * One pairing from the catalogue, chosen by the UTC date and nothing else.
  * Every player gets the same body, the same spacecraft and the same ground, so
  * the result is comparable without a server being involved — the same pattern
- * the six shipped games already use for their dailies, and the thing PLAN.md
- * §4.3 asks for before a verified leaderboard exists to hang off it.
+ * the six shipped games already use for their dailies, and what is needed before a verified leaderboard exists to hang off it.
  *
  * The pick is a pure function of the day number, which matters twice over: a
  * player in Auckland and a player in Lisbon are flying the same descent at the

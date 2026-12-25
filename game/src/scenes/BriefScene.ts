@@ -3,8 +3,7 @@
  *
  * Everything on this screen comes from somewhere real. The body's numbers are
  * measured; the vehicle's are published; and par, ignition altitude and the
- * difficulty grade come from the closed-form descent in `engine/expedition/`
- * (§3.4 of PLAN.md). Nothing here is a designer's estimate.
+ * difficulty grade come from the closed-form descent in `engine/expedition/`. Nothing here is a designer's estimate.
  *
  * It exists because a landing is a problem with a known answer, and being told
  * the answer's *shape* — burn at this altitude, expect to spend this much,
