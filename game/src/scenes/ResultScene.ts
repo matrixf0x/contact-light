@@ -236,24 +236,25 @@ export class ResultScene extends Phaser.Scene {
     // honest source for this copy: it never claims achievements, the
     // campaign, or controller support as reasons to buy, because this
     // exact free build already has every one of those.
-    y += 12;
+    // Shown only when there is a page to send somebody to.
     const steamCta = steamResultPrompt();
-    const steamCtaText = this.add.text(48, y, steamCta.label, {
-      fontFamily: FONT,
-      fontSize: "12px",
-      color: steamCta.url ? GOOD : DIM,
-      wordWrap: { width: Math.min(760, this.scale.width - 96) },
-      lineSpacing: 3,
-    });
     if (steamCta.url) {
       const url = steamCta.url;
+      y += 12;
+      const steamCtaText = this.add.text(48, y, steamCta.label, {
+        fontFamily: FONT,
+        fontSize: "12px",
+        color: GOOD,
+        wordWrap: { width: Math.min(760, this.scale.width - 96) },
+        lineSpacing: 3,
+      });
       steamCtaText.setInteractive({ useHandCursor: true });
       steamCtaText.on("pointerdown", () => {
         audio.playClick();
         window.open(url, "_blank", "noopener");
       });
+      y += steamCtaText.height + 12;
     }
-    y += steamCtaText.height + 12;
 
     const flights = runsForMission(this.mission.id).length;
     this.add.text(

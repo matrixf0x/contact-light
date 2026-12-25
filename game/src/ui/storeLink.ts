@@ -24,21 +24,17 @@ export function mountStoreLink(doc: Document = document): void {
   if (!el) return;
 
   const cta = steamCallToAction();
-  el.textContent = cta.label;
-
-  if (cta.url) {
-    const anchor = el as HTMLAnchorElement;
-    anchor.href = cta.url;
-    anchor.target = "_blank";
-    anchor.rel = "noopener";
-    anchor.style.cursor = "pointer";
-  } else {
-    // No live store page yet — keep the element a plain label, not a link
-    // that resolves to nothing. `removeAttribute` rather than `href = "#"`,
-    // so it never looks clickable (no hand cursor, no underline-on-hover).
-    el.removeAttribute("href");
-    el.style.cursor = "default";
+  // No live store page: nothing to announce, the corner stays empty.
+  if (!cta.url) {
+    el.style.display = "none";
+    return;
   }
 
+  const anchor = el as HTMLAnchorElement;
+  anchor.textContent = cta.label;
+  anchor.href = cta.url;
+  anchor.target = "_blank";
+  anchor.rel = "noopener";
+  anchor.style.cursor = "pointer";
   el.style.display = "block";
 }
